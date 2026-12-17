@@ -43,9 +43,9 @@ export async function publishPlaylist(title, tracks, onProgress) {
   accessToken();
   const uploaded = [];
   for (const [index, track] of tracks.entries()) {
-    onProgress(`Uploading ${index + 1}/${tracks.length}: ${track.title}`);
+    onProgress(`Uploading ${index + 1}/${tracks.length}: ${track.title}`, index);
     const transcode = await uploadAudio(track.audio);
-    onProgress(`Uploading icon ${index + 1}/${tracks.length}`);
+    onProgress(`Uploading icon ${index + 1}/${tracks.length}`, index);
     const body = new FormData();
     body.append('file', await iconPng(track.title, track.kind, track.variant), 'icon.png');
     const result = await request(`/media/displayIcons/user/me/upload?autoConvert=false&filename=${encodeURIComponent(track.title)}`, {
@@ -55,7 +55,7 @@ export async function publishPlaylist(title, tracks, onProgress) {
     uploaded.push({ title: track.title, transcode, mediaId: result.displayIcon.mediaId });
   }
   const content = createYotoContent(title, uploaded);
-  onProgress('Creating your Yoto playlist...');
+  onProgress('Creating your Yoto playlist...', tracks.length);
   // Never automatically retry this non-idempotent request: it could create duplicate playlists.
   try {
     return await request('/content', {
