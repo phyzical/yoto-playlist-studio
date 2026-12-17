@@ -1,0 +1,26 @@
+{
+  "name": "yoto-playlist-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/copy-core.js",
+    "dev": "vite --host 127.0.0.1",
+    "prebuild": "node scripts/copy-core.js",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "^0.12.10",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "vite": "^7.2.2",
+    "vitest": "^4.0.14"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { createYotoContent, LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
+import { iconKinds, iconPixels, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
+
+const prepared = (overrides = {}) => ({ title: 'Moon story', audio: { size: 1000 }, duration: 60, ...overrides });
+const uploaded = (title = 'Moon story') => ({
+  title, mediaId: 'icon-id',
+  transcode: { transcodedSha256: 'audio-hash', transcodedInfo: { duration: 60, fileSize: 1000, channels: 2, format: 'mp3' } },
+});
+
+describe('Yoto limits', () => {
+  it('accepts exact single-track and total boundaries', () => {
+    const tracks = Array.from({ length: 5 }, () => prepared({ audio: { size: LIMITS.trackBytes }, duration: LIMITS.trackSeconds }));
+    expect(() => validatePlaylist('Album', tracks)).not.toThrow();
+    expect(() => validatePlaylist('Album', Array.from({ length: 100 }, () => prepared()))).not.toThrow();
+  });
+  it.each([
+    ['title', '', [prepared()]],
+    ['empty playlist', 'Album', []],
+    ['count', 'Album', Array.from({ length: 101 }, () => prepared())],
+    ['unprepared', 'Album', [prepared({ audio: null })]],
+    ['missing title', 'Album', [prepared({ title: ' ' })]],
+    ['invalid duration', 'Album', [prepared({ duration: NaN })]],
+    ['zero duration', 'Album', [prepared({ duration: 0 })]],
+    ['track size', 'Album', [prepared({ audio: { size: LIMITS.trackBytes + 1 } })]],
+    ['track length', 'Album', [prepared({ duration: LIMITS.trackSeconds + 0.1 })]],
+    ['total size', 'Album', Array.from({ length: 6 }, () => prepared({ audio: { size: 90_000_000 } }))],
+    ['total length', 'Album', Array.from({ length: 6 }, () => prepared({ duration: 3100 }))],
+  ])('rejects %s violations', (_, title, tracks) => {
+    expect(() => validatePlaylist(title, tracks)).toThrow();
+  });
+});
+
+describe('Yoto content', () => {
+  it('makes one ordered chapter per file with matching icon and transcoded references', () => {
+    const result = createYotoContent(' My Mix ', [uploaded('Second file first'), uploaded('First file second')]);
+    expect(result.title).toBe('My Mix');
+    expect(result.content.chapters.map(({ key, title }) => ({ key, title }))).toEqual([
+      { key: '01', title: 'Second file first' }, { key: '02', title: 'First file second' },
+    ]);
+    expect(result.content.chapters[0].tracks).toEqual([{
+      key: '01', title: 'Second file first', overlayLabel: '1',
+      display: { icon16x16: 'yoto:#icon-id' }, trackUrl: 'yoto:#audio-hash',
+      duration: 60, fileSize: 1000, channels: 'stereo', format: 'mp3', type: 'audio',
+    }]);
+    expect(result.metadata.media).toMatchObject({ duration: 120, fileSize: 2000 });
+  });
+  it('rejects incomplete or oversized transcoded media rather than publishing an invalid card', () => {
+    const track = uploaded();
+    delete track.transcode.transcodedInfo;
+    expect(() => createYotoContent('Album', [track])).toThrow('incomplete');
+    const large = uploaded();
+    large.transcode.transcodedInfo.duration = 3601;
+    expect(() => createYotoContent('Album', [large])).toThrow('60 minute');
+  });
+  it.each([1, 'mono'])('normalizes %s channel metadata', (channels) => {
+    const track = uploaded();
+    track.transcode.transcodedInfo.channels = channels;
+    expect(createYotoContent('Album', [track]).content.chapters[0].tracks[0].channels).toBe('mono');
+  });
+});
+
+describe('filename-based artwork and exports', () => {
+  it('cleans file extensions and separators without stripping ordering', () => {
+    expect(titleFromFilename('01_Bedtime-stories.MP4')).toBe('01 Bedtime stories');
+    expect(suggestIcon(titleFromFilename('01_Bedtime-stories.MP4'))).toBe('moon');
+    expect(suggestIcon('Rocket adventure')).toBe('rocket');
+    expect(suggestIcon('Unfamiliar name')).toBe('star');
+  });
+  it('keeps every motif inside 16x16 and makes palette changes deterministic', () => {
+    for (const kind of iconKinds) {
+      const pixels = iconPixels('Example', kind);
+      expect(pixels.length).toBeGreaterThan(0);
+      expect(pixels.every(({ x, y }) => x >= 0 && x < 16 && y >= 0 && y < 16)).toBe(true);
+      expect(iconPixels('Example', kind)).toEqual(pixels);
+      expect(iconPixels('Example', kind, 1)).not.toEqual(pixels);
+    }
+    expect(iconSvg('<script>alert(1)</script>', 'rocket', 0)).not.toContain('<script>');
+  });
+  it('uses safe, unique numbered paths even for duplicate and path-like names', () => {
+    expect(safeName('../../danger<>:*?')).not.toMatch(/[<>:/\\*?]/);
+    const track = { title: 'Same' };
+    expect(trackName(track, 0)).toBe('001 - Same');
+    expect(trackName(track, 1)).toBe('002 - Same');
+    expect(safeName('...')).toBe('playlist');
+  });
+});

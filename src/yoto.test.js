@@ -1,0 +1,55 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('./auth.js', () => ({ accessToken: vi.fn(() => 'token') }));
+vi.mock('./icons.js', () => ({ iconPng: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
+import { publishPlaylist, uploadAudio } from './yoto.js';
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+const transcode = { transcodedSha256: 'hash', transcodedInfo: { duration: 30, fileSize: 500, channels: 2, format: 'mp3' } };
+beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe('Yoto publishing protocol', () => {
+  it('uploads audio to signed storage without leaking the bearer token, then creates the card', async () => {
+    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(json({ transcode }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
+      .mockResolvedValueOnce(json({ cardId: 'card' }));
+    await expect(publishPlaylist('Mix', [{
+      title: 'Rocket', audio: new Blob(['mp3']), duration: 30, kind: 'rocket', variant: 0,
+    }], vi.fn())).resolves.toEqual({ cardId: 'card' });
+    expect(fetch.mock.calls[1][0]).toBe('https://storage.example/file');
+    expect(fetch.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'audio/mpeg' });
+    const iconCall = fetch.mock.calls[3];
+    expect(iconCall[1].body).toBeInstanceOf(FormData);
+    expect(iconCall[1].headers['Content-Type']).toBeUndefined();
+    const create = fetch.mock.calls[4];
+    expect(create[0]).toBe('https://api.yotoplay.com/content');
+    expect(JSON.parse(create[1].body).content.chapters[0].tracks[0].trackUrl).toBe('yoto:#hash');
+  });
+  it('waits for pending processing and reports authorization errors without creating a playlist', async () => {
+    vi.useFakeTimers();
+    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(json({}, 401));
+    const rejected = expect(uploadAudio(new Blob(['mp3']))).rejects.toThrow('Reconnect');
+    await vi.advanceTimersByTimeAsync(2000);
+    await rejected;
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+  it('rejects an invalid upload response before sending any media', async () => {
+    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'http://insecure.example', uploadId: 'x' } }));
+    await expect(uploadAudio(new Blob(['mp3']))).rejects.toThrow('secure');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('stops polling with an explicit timeout', async () => {
+    vi.useFakeTimers();
+    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'x' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockImplementation(async () => json({ transcode: {} }));
+    const rejected = expect(uploadAudio(new Blob(['mp3']))).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(300000);
+    await rejected;
+  });
+});

@@ -1,2 +1,81 @@
-# yoto-playlist-studio
-Self-hosted, browser-first video-to-MP3 conversion, bulk Yoto playlist creation, and filename-inspired pixel art icons.
+# Yoto Playlist Studio
+
+A self-hosted, browser-first studio for turning your audio and video into Make Your Own playlists for Yoto players.
+
+## What it does
+
+- Accepts bulk MP3 files or extracts audio from MP4, MOV, WebM, MKV, AVI and other common media using local FFmpeg WebAssembly.
+- Converts non-MP3 sources to 128 kbps, 44.1 kHz stereo MP3. Existing MP3s are kept unchanged.
+- Lets you rename, preview, remove and reorder tracks. Each track becomes a separately selectable Yoto chapter.
+- Suggests original **16×16 pixel icons** from filename keywords (space, cats, bedtime, trains, stories, etc.). Choose a different template or palette for any track. This is deterministic, template-based art, not a generative AI service; unfamiliar names get a star.
+- Exports a ZIP containing numbered MP3s, matching transparent PNG icons, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
+- Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons and a new playlist directly to your library.
+
+No application backend, analytics, external fonts, CDN downloads or AI API keys. FFmpeg and its worker are served by your own host. Files stay in memory on your device until you explicitly publish to Yoto.
+
+## Run locally
+
+Requires Node.js 22.12+ (Node 24 recommended).
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the localhost URL printed by Vite. First conversion loads approximately 32 MB of locally hosted WebAssembly. A recent desktop Chrome/Edge or Firefox is recommended; large conversions can be slow or exceed browser memory, particularly on mobile.
+
+```sh
+npm test
+npm run build
+npm run preview
+```
+
+## Self-host
+
+Serve the generated `dist/` folder with any static web server. The build copies FFmpeg core files from the installed package, so clients never need a third-party CDN. Serve JavaScript and `.wasm` with the correct MIME types. Use **HTTPS**, or localhost for development: workers and browser cryptography require a secure context. This uses the single-threaded FFmpeg core, so cross-origin isolation / SharedArrayBuffer headers are not required.
+
+Alternatively:
+
+```sh
+docker build -t yoto-playlist-studio .
+docker run --rm -p 8080:80 yoto-playlist-studio
+```
+
+Visit `http://localhost:8080`. For remote access, put the container behind an HTTPS reverse proxy. The Docker image only serves static assets.
+
+## Connect to Yoto
+
+1. Obtain your own public browser-app client ID through the [Yoto developer programme](https://yoto.dev/). Do not use another application's ID or put a client secret in this app.
+2. Register your hosting origin as an allowed web origin and the **exact callback URL displayed in the connection panel** (including its trailing slash). For Vite this is normally `http://localhost:5173/`; Docker is `http://localhost:8080/`.
+3. Ensure your app is granted `user:content:manage`. It includes icon upload permissions. No player-control permissions are requested.
+4. Enter the client ID in the connection panel and sign in **before adding files**. Optionally copy `.env.example` to `.env.local` and set `VITE_YOTO_CLIENT_ID` before building to prefill the ID. The Docker UI accepts the ID at runtime; Vite environment variables are build-time only.
+5. Add and prepare files, review the playlist, check the upload-permission box, then select **Create Yoto playlist**.
+6. Open your Yoto library and link the finished playlist to a physical Make Your Own card using the Yoto app or player. The studio does not write to physical cards.
+
+Authentication uses a one-time state value and PKCE verifier. The access token is kept in this tab's session storage, never local storage. No refresh token is requested; reconnect when your session expires. Disconnect clears local tokens, not the Yoto login session. Signing in redirects away and discards any in-memory playlist.
+
+Publishing sends audio and icons directly from your browser to Yoto and its signed storage endpoint. Your developer registration must allow browser API access from your hosting origin. API/network errors are shown in the UI. No unofficial proxy or credential-pasting workaround is included.
+
+**Live Yoto sign-in/publishing requires your developer registration and account and is not verified by automated tests.** Tests cover the documented protocol with mocked API responses, not a real account.
+
+## Limits and behaviour
+
+- Enforces Yoto's [published MYO limits](https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl): 100 tracks; 100 MB / 60 minutes per prepared track; 500 MB / 5 hours total. MB is treated conservatively as decimal bytes.
+- Sources have a separate 500 MB cap. Conversion runs sequentially to reduce memory use. Source size does not predict whether a device has enough memory.
+- Keep the tab open. Reloading, navigating away or closing it discards all local tracks; download the ZIP to keep them. ZIP export also needs additional memory.
+- The ZIP's JSON is a Studio manifest, **not an importable Yoto card**. The M3U is for other players. For manual Yoto upload, extract the ZIP, upload the numbered MP3s at [my.yotoplay.com](https://my.yotoplay.com/), then assign their PNG icons.
+- Unsupported codecs, corrupt files and videos without audio produce visible errors. Remove failed tracks before exporting.
+- Uploads are sequential and stop on error. Audio processing times out after about five minutes per track, plus individual request timeouts. Failed publishing can leave uploaded media in your Yoto account. Playlist creation is never automatically retried; if the final response is lost, check your Yoto library before retrying to avoid duplicates.
+- Use only audio you have permission to convert and upload. No DRM removal or online video downloading is provided.
+
+## API references
+
+[Browser authentication](https://yoto.dev/authentication/browser-auth/) · [Scopes](https://yoto.dev/authentication/scopes/) · [Audio uploads and content creation](https://yoto.dev/myo/uploading-to-cards/) · [Custom icons](https://yoto.dev/icons/uploading-icons/) · [Playlist structure](https://yoto.dev/myo/how-playlists-work/)
+
+## Next steps
+
+- Persistent local projects and ZIP reimport.
+- More pixel motifs and a small pixel editor.
+- Resumable uploads and explicit cancellation for large batches.
+
+Independent project; not affiliated with or endorsed by Yoto. No project license has been selected yet. FFmpeg WebAssembly and other dependencies retain their own licenses; review their distribution obligations before redistributing builds (the included FFmpeg core contains GPL components).

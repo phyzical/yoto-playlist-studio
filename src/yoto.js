@@ -1,0 +1,67 @@
+import { accessToken } from './auth.js';
+import { iconPng } from './icons.js';
+import { createYotoContent, validatePlaylist } from './playlist.js';
+
+const API = 'https://api.yotoplay.com';
+
+async function request(path, options = {}, allowPending = false) {
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken()}`, ...options.headers },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!response.ok) {
+    throw new Error(`Yoto request failed (${response.status}). ${response.status === 401 ? 'Reconnect to Yoto.' : 'Check developer permissions and try again.'}`);
+  }
+  if (allowPending && response.status === 202) return { pending: true };
+  return response.json();
+}
+
+export async function uploadAudio(audio) {
+  const data = await request('/media/transcode/audio/uploadUrl');
+  const { uploadUrl, uploadId } = data.upload ?? {};
+  if (typeof uploadUrl !== 'string' || !uploadId || new URL(uploadUrl).protocol !== 'https:') {
+    throw new Error('Yoto did not return a valid secure audio upload URL.');
+  }
+  const response = await fetch(uploadUrl, {
+    method: 'PUT', headers: { 'Content-Type': 'audio/mpeg' }, body: audio,
+    signal: AbortSignal.timeout(300000),
+  });
+  if (!response.ok) throw new Error(`Audio upload failed (${response.status}).`);
+  const deadline = Date.now() + 300000;
+  while (Date.now() < deadline) {
+    // Yoto can return 202 while processing. Authentication and server errors must not be hidden.
+    const result = await request(`/media/upload/${encodeURIComponent(uploadId)}/transcoded?loudnorm=false`, {}, true);
+    if (result.transcode?.transcodedSha256) return result.transcode;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  throw new Error('Yoto audio processing timed out after five minutes. No playlist was created.');
+}
+
+export async function publishPlaylist(title, tracks, onProgress) {
+  validatePlaylist(title, tracks);
+  accessToken();
+  const uploaded = [];
+  for (const [index, track] of tracks.entries()) {
+    onProgress(`Uploading ${index + 1}/${tracks.length}: ${track.title}`);
+    const transcode = await uploadAudio(track.audio);
+    onProgress(`Uploading icon ${index + 1}/${tracks.length}`);
+    const body = new FormData();
+    body.append('file', await iconPng(track.title, track.kind, track.variant), 'icon.png');
+    const result = await request(`/media/displayIcons/user/me/upload?autoConvert=false&filename=${encodeURIComponent(track.title)}`, {
+      method: 'POST', body,
+    });
+    if (!result.displayIcon?.mediaId) throw new Error(`Yoto did not return an icon ID for "${track.title}".`);
+    uploaded.push({ title: track.title, transcode, mediaId: result.displayIcon.mediaId });
+  }
+  const content = createYotoContent(title, uploaded);
+  onProgress('Creating your Yoto playlist...');
+  // Never automatically retry this non-idempotent request: it could create duplicate playlists.
+  try {
+    return await request('/content', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(content),
+    });
+  } catch (error) {
+    throw new Error(`Playlist creation could not be confirmed. Check your Yoto library before retrying to avoid duplicates. ${error.message}`);
+  }
+}
