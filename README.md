@@ -34,7 +34,13 @@ npm run preview
 
 Serve the generated `dist/` folder with any static web server. The build copies FFmpeg core files from the installed package, so clients never need a third-party CDN. Serve JavaScript and `.wasm` with the correct MIME types. Use **HTTPS**, or localhost for development: workers and browser cryptography require a secure context. This uses the single-threaded FFmpeg core, so cross-origin isolation / SharedArrayBuffer headers are not required.
 
-Alternatively:
+Run the published Docker image:
+
+```sh
+docker run --rm -p 8080:80 ghcr.io/phyzical/yoto-playlist-studio:latest
+```
+
+Alternatively, build locally:
 
 ```sh
 docker build -t yoto-playlist-studio .
