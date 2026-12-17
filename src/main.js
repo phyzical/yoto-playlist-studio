@@ -2,7 +2,7 @@ import './style.css';
 import { iconKinds, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
 import { checkSource, prepareAudio } from './media.js';
 import { exportPlaylist } from './export.js';
-import { LIMITS } from './playlist.js';
+import { LIMITS, orderFiles } from './playlist.js';
 import { accessToken, beginLogin, disconnect, finishLogin, isConnected, redirectUri, restoreSession } from './auth.js';
 import { publishPlaylist } from './yoto.js';
 
@@ -125,7 +125,7 @@ async function addFiles(files) {
   invalidatePublished();
   renderTracks();
   try {
-    for (const file of files) {
+    for (const file of orderFiles(files)) {
       try { checkSource(file); } catch (error) { report(error); continue; }
       const title = titleFromFilename(file.name);
       const track = { id: crypto.randomUUID(), title, kind: suggestIcon(title), variant: 0, progress: 'Queued' };

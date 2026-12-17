@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createYotoContent, LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
+import { createYotoContent, LIMITS, orderFiles, safeName, trackName, validatePlaylist } from './playlist.js';
 import { iconKinds, iconPixels, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
 import { checkSource } from './media.js';
 
@@ -15,6 +15,29 @@ it.each([
   ['audio.mp3', 500_000_001],
 ])('accepts %s sources of %i bytes without an application size cap', (name, size) => {
   expect(() => checkSource({ name, size })).not.toThrow();
+});
+
+describe('file ordering', () => {
+  const files = (...names) => names.map((name) => ({ name }));
+  const names = (items) => items.map(({ name }) => name);
+
+  it('orders a batch by the first filename number rather than alphabetically', () => {
+    const input = files('10 - Apple.mp3', '2 - Zebra.mp3', '01 - Moon.mp3', '2 - Bear.mp3');
+    expect(names(orderFiles(input))).toEqual(['01 - Moon.mp3', '2 - Zebra.mp3', '2 - Bear.mp3', '10 - Apple.mp3']);
+    expect(names(input)).toEqual(['10 - Apple.mp3', '2 - Zebra.mp3', '01 - Moon.mp3', '2 - Bear.mp3']);
+  });
+
+  it('handles numbers after text and numbers larger than the safe integer range', () => {
+    expect(names(orderFiles(files('Part 9007199254740993.mp3', 'Chapter 9007199254740992.mp3'))))
+      .toEqual(['Chapter 9007199254740992.mp3', 'Part 9007199254740993.mp3']);
+  });
+
+  it('preserves selection order when any filename has no number, including digits only in extensions', () => {
+    const input = files('Track 2.mp3', 'Untitled.mp4', 'Track 1.mp3');
+    expect(names(orderFiles(input))).toEqual(names(input));
+    const unnumbered = files('Zebra.mp3', 'Apple.mp3');
+    expect(names(orderFiles(unnumbered))).toEqual(names(unnumbered));
+  });
 });
 
 describe('Yoto limits', () => {
