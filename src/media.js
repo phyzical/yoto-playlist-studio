@@ -2,13 +2,11 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 
 let engine;
 let loading;
-const MAX_SOURCE_BYTES = 500_000_000;
 const supported = /\.(mp3|mp4|m4v|mov|webm|mkv|avi|m4a|aac|wav|ogg|flac)$/i;
 
 export function checkSource(file) {
   if (!supported.test(file.name)) throw new Error(`"${file.name}" is not a supported audio or video file.`);
   if (file.size === 0) throw new Error(`"${file.name}" is empty.`);
-  if (file.size > MAX_SOURCE_BYTES) throw new Error(`"${file.name}" is over the 500 MB browser-processing limit.`);
 }
 
 async function getEngine() {

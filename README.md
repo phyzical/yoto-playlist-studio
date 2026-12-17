@@ -61,7 +61,7 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 ## Limits and behaviour
 
 - Enforces Yoto's [published MYO limits](https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl): 100 tracks; 100 MB / 60 minutes per prepared track; 500 MB / 5 hours total. MB is treated conservatively as decimal bytes.
-- Sources have a separate 500 MB cap. Conversion runs sequentially to reduce memory use. Source size does not predict whether a device has enough memory.
+- Source files have no application-imposed size cap. Yoto's size limits apply to the prepared audio, not the source videos. Conversion runs sequentially; actual processing capacity is limited by the browser, WebAssembly and available device memory.
 - Keep the tab open. Reloading, navigating away or closing it discards all local tracks; download the ZIP to keep them. ZIP export also needs additional memory.
 - The ZIP's JSON is a Studio manifest, **not an importable Yoto card**. The M3U is for other players. For manual Yoto upload, extract the ZIP, upload the numbered MP3s at [my.yotoplay.com](https://my.yotoplay.com/), then assign their PNG icons.
 - Unsupported codecs, corrupt files and videos without audio produce visible errors. Remove failed tracks before exporting.

@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createYotoContent, LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
 import { iconKinds, iconPixels, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
+import { checkSource } from './media.js';
 
 const prepared = (overrides = {}) => ({ title: 'Moon story', audio: { size: 1000 }, duration: 60, ...overrides });
 const uploaded = (title = 'Moon story') => ({
   title, mediaId: 'icon-id',
   transcode: { transcodedSha256: 'audio-hash', transcodedInfo: { duration: 60, fileSize: 1000, channels: 2, format: 'mp3' } },
+});
+
+it.each([
+  ['video.mp4', 500_000_001],
+  ['video.mkv', 5_000_000_000],
+  ['audio.mp3', 500_000_001],
+])('accepts %s sources of %i bytes without an application size cap', (name, size) => {
+  expect(() => checkSource({ name, size })).not.toThrow();
 });
 
 describe('Yoto limits', () => {

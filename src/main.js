@@ -31,7 +31,7 @@ document.querySelector('#app').innerHTML = `
         <div class="section-top"><div><div class="eyebrow">YOUR NEXT MIX</div><h2 id="playlist-heading">The playlist</h2></div><span id="track-count" class="pill">0 / 100 tracks</span></div>
         <label class="input-label" for="playlist-title">Playlist name</label>
         <input id="playlist-title" maxlength="160" value="My little adventures" placeholder="Give this adventure a name" />
-        <label class="dropzone" id="dropzone" for="files"><span class="upload-mark" aria-hidden="true">↑</span><strong>Drop your audio &amp; video here</strong><span>or <u>choose files</u> to start your mix</span><small>MP3, MP4, MOV, WebM, WAV &amp; more · up to 500 MB per source</small></label>
+        <label class="dropzone" id="dropzone" for="files"><span class="upload-mark" aria-hidden="true">↑</span><strong>Drop your audio &amp; video here</strong><span>or <u>choose files</u> to start your mix</span><small>MP3, MP4, MOV, WebM, WAV &amp; more · processed on your device</small></label>
         <input id="files" class="file-input" type="file" multiple accept=".mp3,.mp4,.m4v,.mov,.webm,.mkv,.avi,.m4a,.aac,.wav,.ogg,.flac" />
         <div class="list-heading"><span>TRACKS IN PLAY ORDER</span><span>16 × 16 PIXEL ICONS</span></div>
         <div id="tracks"></div>
