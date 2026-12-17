@@ -15,9 +15,15 @@ describe('Yoto publishing protocol', () => {
       .mockResolvedValueOnce(json({ transcode }))
       .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
       .mockResolvedValueOnce(json({ cardId: 'card' }));
+    const progress = vi.fn();
     await expect(publishPlaylist('Mix', [{
       title: 'Rocket', audio: new Blob(['mp3']), duration: 30, kind: 'rocket', variant: 0,
-    }], vi.fn())).resolves.toEqual({ cardId: 'card' });
+    }], progress)).resolves.toEqual({ cardId: 'card' });
+    expect(progress.mock.calls).toEqual([
+      ['Uploading 1/1: Rocket', 0],
+      ['Uploading icon 1/1', 0],
+      ['Creating your Yoto playlist...', 1],
+    ]);
     expect(fetch.mock.calls[1][0]).toBe('https://storage.example/file');
     expect(fetch.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'audio/mpeg' });
     const iconCall = fetch.mock.calls[3];
@@ -37,6 +43,25 @@ describe('Yoto publishing protocol', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await rejected;
     expect(fetch).toHaveBeenCalledTimes(4);
+  });
+  it('counts only tracks with uploaded audio and icons when a later upload fails', async () => {
+    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/1', uploadId: '1' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(json({ transcode }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
+      .mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/2', uploadId: '2' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(json({ transcode }))
+      .mockResolvedValueOnce(json({}, 500));
+    const progress = vi.fn();
+    const track = { audio: new Blob(['mp3']), duration: 30, kind: 'star', variant: 0 };
+    await expect(publishPlaylist('Mix', [{ ...track, title: 'First' }, { ...track, title: 'Second' }], progress)).rejects.toThrow('(500)');
+    expect(progress.mock.calls).toEqual([
+      ['Uploading 1/2: First', 0],
+      ['Uploading icon 1/2', 0],
+      ['Uploading 2/2: Second', 1],
+      ['Uploading icon 2/2', 1],
+    ]);
   });
   it('rejects an invalid upload response before sending any media', async () => {
     fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'http://insecure.example', uploadId: 'x' } }));

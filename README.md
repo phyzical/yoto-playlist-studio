@@ -4,7 +4,8 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 
 ## What it does
 
-- Accepts bulk MP3 files or extracts audio from MP4, MOV, WebM, MKV, AVI and other common media using local FFmpeg WebAssembly.
+- Accepts bulk MP3 files or extracts audio from M4B, MP4, MOV, WebM, MKV, AVI and other common media using local FFmpeg WebAssembly.
+- Connects directly to a Jellyfin server to browse and select audio and video from its libraries.
 - Converts non-MP3 sources to 128 kbps, 44.1 kHz stereo MP3. Existing MP3s are kept unchanged.
 - Lets you rename, preview, remove and reorder tracks. Each track becomes a separately selectable Yoto chapter.
 - When every filename in an added batch contains a number, orders the batch by its first number; otherwise keeps the selection order. Existing tracks stay in their chosen order.
@@ -13,6 +14,16 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 - Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons and a new playlist directly to your library.
 
 No application backend, analytics, external fonts, CDN downloads or AI API keys. FFmpeg and its worker are served by your own host. Files stay in memory on your device until you explicitly publish to Yoto.
+
+## Import from Jellyfin
+
+Open **Or add audio & video from Jellyfin**, enter the server URL (including any reverse-proxy base path), username and password, and connect. Browse folders or search for show and movie titles across your libraries. Open a show to browse its seasons and episodes; select media across folders, search results or pages, then add it to the playlist. Files are downloaded and prepared one at a time in selection order; audio is extracted from videos. The Jellyfin account needs permission to download the selected media; supported source formats are the same as for local files. Disconnecting leaves prepared tracks in the playlist.
+
+**Select all in this view** selects downloadable media across all pages of the current folder or search results, without selecting nested folders or shows. Existing selections from other views are kept; **Clear all selections** removes them. Yoto supports at most 100 tracks per playlist.
+
+The browser connects directly to your server, so it must be reachable from the device and allow this site's origin and authentication headers via CORS. Any reverse proxy must forward the `Authorization` header to Jellyfin. An HTTPS-hosted studio generally cannot connect to an HTTP Jellyfin server due to mixed-content restrictions; browsers may also restrict access to local-network servers. Use HTTPS for Jellyfin: HTTP sends your password and token unencrypted. After connecting, the server URL is saved in a cookie for one year; clear this site's cookies to remove it. Login credentials are not saved, and the access token stays in memory until disconnecting, reloading or closing the tab. Connecting to Yoto redirects away and clears the Jellyfin session and any in-memory playlist, so sign in to Yoto first if you intend to publish.
+
+Jellyfin media is copied into the browser and, if you choose to publish, the prepared audio is uploaded to Yoto; playback does not stream from Jellyfin. As with local imports, conversion and ZIP export can require substantial device memory.
 
 ## Run locally
 
@@ -41,7 +52,16 @@ Run the published Docker image:
 docker run --rm -p 8080:80 ghcr.io/phyzical/yoto-playlist-studio:latest
 ```
 
-Alternatively, build locally:
+Alternatively, build and run the Docker image locally with Make:
+
+```sh
+make build
+make run
+```
+
+The container listens on port 8080 by default; use `make run PORT=8081` to choose another host port. Before starting, `make run` stops any running container from the local `yoto-playlist-studio` image using the selected port. Containers from other images are left alone.
+
+Or use Docker directly:
 
 ```sh
 docker build -t yoto-playlist-studio .
@@ -70,6 +90,7 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 - Enforces Yoto's [published MYO limits](https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl): 100 tracks; 100 MB / 60 minutes per prepared track; 500 MB / 5 hours total. MB is treated conservatively as decimal bytes.
 - Source files have no application-imposed size cap. Yoto's size limits apply to the prepared audio, not the source videos. Conversion runs sequentially; actual processing capacity is limited by the browser, WebAssembly and available device memory.
 - Keep the tab open. Reloading, navigating away or closing it discards all local tracks; download the ZIP to keep them. ZIP export also needs additional memory.
+- A progress screen shows the current step and track count while media is prepared or uploaded to Yoto. The preparation count includes failed files; review any errors afterwards.
 - The ZIP's JSON is a Studio manifest, **not an importable Yoto card**. The M3U is for other players. For manual Yoto upload, extract the ZIP, upload the numbered MP3s at [my.yotoplay.com](https://my.yotoplay.com/), then assign their PNG icons.
 - Unsupported codecs, corrupt files and videos without audio produce visible errors. Remove failed tracks before exporting.
 - Uploads are sequential and stop on error. Audio processing times out after about five minutes per track, plus individual request timeouts. Failed publishing can leave uploaded media in your Yoto account. Playlist creation is never automatically retried; if the final response is lost, check your Yoto library before retrying to avoid duplicates.

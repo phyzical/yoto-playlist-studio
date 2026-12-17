@@ -2,7 +2,7 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 
 let engine;
 let loading;
-const supported = /\.(mp3|mp4|m4v|mov|webm|mkv|avi|m4a|aac|wav|ogg|flac)$/i;
+const supported = /\.(mp3|mp4|m4v|mov|webm|mkv|avi|m4a|m4b|aac|wav|ogg|flac)$/i;
 
 export function checkSource(file) {
   if (!supported.test(file.name)) throw new Error(`"${file.name}" is not a supported audio or video file.`);

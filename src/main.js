@@ -5,10 +5,19 @@ import { exportPlaylist } from './export.js';
 import { LIMITS, orderFiles } from './playlist.js';
 import { accessToken, beginLogin, disconnect, finishLogin, isConnected, redirectUri, restoreSession } from './auth.js';
 import { publishPlaylist } from './yoto.js';
+import { allSelectableJellyfinItems, connectJellyfin, isVisibleJellyfinItem, savedJellyfinServer, saveJellyfinServer } from './jellyfin.js';
 
 const tracks = [];
 let busy = false;
 let published = false;
+let jellyfin;
+let jellyfinPath = [];
+let jellyfinItems = [];
+let jellyfinOffset = 0;
+let jellyfinTotal = 0;
+let jellyfinSearch = '';
+let jellyfinReturnSearch;
+const jellyfinSelected = new Map();
 const escape = (text) => String(text).replace(/[&<>"']/g, (char) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const time = (seconds) => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
@@ -32,7 +41,38 @@ document.querySelector('#app').innerHTML = `
         <label class="input-label" for="playlist-title">Playlist name</label>
         <input id="playlist-title" maxlength="160" value="My little adventures" placeholder="Give this adventure a name" />
         <label class="dropzone" id="dropzone" for="files"><span class="upload-mark" aria-hidden="true">↑</span><strong>Drop your audio &amp; video here</strong><span>or <u>choose files</u> to start your mix</span><small>MP3, MP4, MOV, WebM, WAV &amp; more · processed on your device</small></label>
-        <input id="files" class="file-input" type="file" multiple accept=".mp3,.mp4,.m4v,.mov,.webm,.mkv,.avi,.m4a,.aac,.wav,.ogg,.flac" />
+        <input id="files" class="file-input" type="file" multiple accept=".mp3,.mp4,.m4v,.mov,.webm,.mkv,.avi,.m4a,.m4b,.aac,.wav,.ogg,.flac" />
+        <details class="jellyfin">
+          <summary>Or add audio &amp; video from Jellyfin <span id="jellyfin-connection" class="connection">Not connected</span></summary>
+          <fieldset id="jellyfin-controls">
+            <form id="jellyfin-login" novalidate>
+              <label class="input-label" for="jellyfin-server">Server URL</label>
+              <input id="jellyfin-server" type="url" placeholder="https://jellyfin.example.com" autocomplete="url" />
+              <label class="input-label" for="jellyfin-username">Username</label>
+              <input id="jellyfin-username" autocomplete="username" />
+              <label class="input-label" for="jellyfin-password">Password</label>
+              <input id="jellyfin-password" type="password" autocomplete="current-password" />
+              <p>Connect directly from this browser. Use HTTPS to protect your password; HTTP sends it unencrypted. Your server must allow this site's origin. The server address is saved in a cookie; credentials are not saved.</p>
+              <button id="jellyfin-connect" class="button secondary" type="submit">Connect to Jellyfin</button>
+            </form>
+            <div id="jellyfin-browser" hidden>
+              <form id="jellyfin-search-form">
+                <label class="input-label" for="jellyfin-search">Search shows and movies across Jellyfin</label>
+                <div class="jellyfin-search"><input id="jellyfin-search" type="search" placeholder="Search shows and movies" /><button class="button secondary" type="submit">Search</button></div>
+              </form>
+              <button id="jellyfin-clear-search" class="text-button" type="button" hidden>Clear search</button>
+              <div class="jellyfin-toolbar"><strong id="jellyfin-location"></strong><button id="jellyfin-disconnect" class="text-button" type="button">Disconnect</button></div>
+              <button id="jellyfin-back" class="text-button" type="button">← Back</button>
+              <div id="jellyfin-items"></div>
+              <button id="jellyfin-more" class="text-button" type="button">Load more</button>
+              <div class="jellyfin-selection">
+                <button id="jellyfin-select-all" class="text-button" type="button">Select all in this view</button>
+                <button id="jellyfin-clear-selection" class="text-button" type="button">Clear all selections</button>
+              </div>
+              <button id="jellyfin-add" class="button secondary" type="button">Add selected media</button>
+            </div>
+          </fieldset>
+        </details>
         <div class="list-heading"><span>TRACKS IN PLAY ORDER</span><span>16 × 16 PIXEL ICONS</span></div>
         <div id="tracks"></div>
         <div id="empty" class="empty-state"><span aria-hidden="true">${iconSvg('music', 'music', 0)}</span><strong>A good story starts with a first track.</strong><p>Add a few favourites. We'll take care of the pixels.</p></div>
@@ -64,6 +104,16 @@ document.querySelector('#app').innerHTML = `
     <div id="error" class="error" role="alert" hidden></div>
   </main>
   <footer><span>Made for little listeners &amp; the people who make their playlists.</span><span>Independent project. Not affiliated with Yoto.</span></footer>
+  <dialog id="loading" class="loading" aria-labelledby="loading-title" aria-describedby="loading-message">
+    <div class="loading-spinner" aria-hidden="true"></div>
+    <h2 id="loading-title"></h2>
+    <div role="status" aria-live="polite">
+      <p id="loading-message"></p>
+      <progress id="loading-progress" aria-label="Track progress"></progress>
+      <p id="loading-count"></p>
+    </div>
+    <p class="loading-note">Keep this tab open while we work.</p>
+  </dialog>
 `;
 
 const $ = (selector) => document.querySelector(selector);
@@ -71,12 +121,30 @@ $('#callback').textContent = redirectUri();
 $('#client-id').value = import.meta.env.VITE_YOTO_CLIENT_ID || '';
 
 function status(message) { $('#status').textContent = message; }
+let loadingTotal = 0;
+let loadingLabel = '';
+function showLoading(title, total, label) {
+  loadingTotal = total;
+  loadingLabel = label;
+  $('#loading-title').textContent = title;
+  $('#loading-progress').max = total;
+  updateLoading('Getting things ready...', 0);
+  $('#loading').showModal();
+}
+function updateLoading(message, completed) {
+  $('#loading-message').textContent = message;
+  $('#loading-progress').value = completed;
+  $('#loading-count').textContent = `${loadingLabel} ${completed} / ${loadingTotal} tracks`;
+  status(message);
+}
+$('#loading').addEventListener('cancel', (event) => event.preventDefault());
 function report(error) {
   console.error(error);
   $('#error').hidden = false;
   $('#error').textContent = error instanceof Error ? error.message : String(error);
 }
 function clearError() { $('#error').hidden = true; }
+try { $('#jellyfin-server').value = savedJellyfinServer(); } catch (error) { report(error); }
 function invalidatePublished() {
   published = false;
   $('#library').hidden = true;
@@ -90,6 +158,18 @@ function updateControls() {
   for (const selector of ['#connect', '#disconnect', '#playlist-title', '#client-id', '#files', '#consent']) {
     $(selector).disabled = busy;
   }
+  $('#jellyfin-controls').disabled = busy;
+  $('#jellyfin-connection').textContent = jellyfin ? 'Connected' : 'Not connected';
+  $('#jellyfin-login').hidden = !!jellyfin;
+  $('#jellyfin-browser').hidden = !jellyfin;
+  $('#jellyfin-add').disabled = !jellyfinSelected.size;
+  $('#jellyfin-add').textContent = `Add selected media (${jellyfinSelected.size})`;
+  $('#jellyfin-select-all').disabled = !jellyfinTotal;
+  $('#jellyfin-clear-selection').disabled = !jellyfinSelected.size;
+  $('#jellyfin-back').hidden = !!jellyfinSearch || !jellyfinPath.length;
+  $('#jellyfin-back').textContent = jellyfinReturnSearch && jellyfinPath.length === 1 ? '← Back to search results' : '← Back';
+  $('#jellyfin-clear-search').hidden = !jellyfinSearch;
+  $('#jellyfin-more').hidden = jellyfinOffset >= jellyfinTotal;
   $('#connection').textContent = isConnected() ? 'Connected' : 'Not connected';
   $('#disconnect').hidden = !isConnected();
   $('#track-count').textContent = `${tracks.length} / 100 tracks`;
@@ -114,10 +194,10 @@ function renderTracks() {
   updateControls();
 }
 
-async function addFiles(files) {
-  if (busy || !files.length) return;
+async function addSources(sources) {
+  if (busy || !sources.length) return;
   clearError();
-  if (tracks.length + files.length > LIMITS.tracks) {
+  if (tracks.length + sources.length > LIMITS.tracks) {
     report(new Error('Add fewer files: Yoto supports at most 100 tracks per playlist.'));
     return;
   }
@@ -125,18 +205,29 @@ async function addFiles(files) {
   invalidatePublished();
   renderTracks();
   try {
-    for (const file of orderFiles(files)) {
-      try { checkSource(file); } catch (error) { report(error); continue; }
+    showLoading('Preparing your media', sources.length, 'Processed');
+    for (const [index, source] of sources.entries()) {
+      let file;
+      try {
+        updateLoading(`${source.reading || 'Reading'} ${source.name}...`, index);
+        file = await source.load();
+        checkSource(file);
+      } catch (error) {
+        report(error);
+        updateLoading(`Could not read ${source.name}.`, index + 1);
+        continue;
+      }
       const title = titleFromFilename(file.name);
       const track = { id: crypto.randomUUID(), title, kind: suggestIcon(title), variant: 0, progress: 'Queued' };
       tracks.push(track);
+      source.accepted?.();
       renderTracks();
       try {
-        status(`Preparing ${file.name}. Keep this tab open.`);
+        updateLoading(`Preparing ${file.name}...`, index);
         Object.assign(track, await prepareAudio(file, (message) => {
           track.progress = message;
           renderTracks();
-          status(`${file.name}: ${message}`);
+          updateLoading(`${file.name}: ${message}`, index);
         }));
         track.url = URL.createObjectURL(track.audio);
       } catch (error) {
@@ -144,12 +235,18 @@ async function addFiles(files) {
         report(error);
       }
       renderTracks();
+      updateLoading(`Processed ${file.name}.`, index + 1);
     }
-    status('Files prepared. Review the titles, icons, and play order. Remove failed tracks before exporting.');
+    status('Finished processing files. Review the titles, icons, and play order; check any errors and remove failed tracks before exporting.');
   } finally {
+    if ($('#loading').open) $('#loading').close();
     busy = false;
     renderTracks();
   }
+}
+
+function addFiles(files) {
+  return addSources(orderFiles(files).map((file) => ({ name: file.name, load: async () => file })));
 }
 
 async function run(action) {
@@ -160,6 +257,134 @@ async function run(action) {
   try { await action(); } catch (error) { report(error); status('Action stopped. See the error above before retrying.'); }
   finally { busy = false; renderTracks(); }
 }
+
+function renderJellyfin() {
+  $('#jellyfin-location').textContent = jellyfinSearch ? `Results for "${jellyfinSearch}"` : jellyfinPath.at(-1)?.name || 'Libraries';
+  const visible = jellyfinItems.filter((item) => isVisibleJellyfinItem(item, jellyfinSearch));
+  $('#jellyfin-items').innerHTML = visible.map((item) => item.IsFolder || item.Type === 'Series'
+    ? `<button type="button" class="jellyfin-folder" data-folder="${escape(item.Id)}">${escape(item.Name)} <span aria-hidden="true">→</span></button>`
+    : `<label class="jellyfin-item"><input type="checkbox" data-item="${escape(item.Id)}" ${jellyfinSelected.has(item.Id) ? 'checked' : ''} ${item.CanDownload === false ? 'disabled' : ''} /> <span>${escape(item.Name)}${item.CanDownload === false ? ' (download not permitted)' : ''}</span></label>`
+  ).join('') || (jellyfinSearch ? '<p>No matching shows or movies on this page.</p>' : '<p>No audio, video or folders on this page.</p>');
+  updateControls();
+}
+
+async function loadJellyfin(path, append = false, search = jellyfinSearch) {
+  const offset = append ? jellyfinOffset : 0;
+  const result = await jellyfin.list(path.at(-1)?.id, offset, search);
+  if (!result.Items.length && offset < result.TotalRecordCount) throw new Error('Jellyfin returned an incomplete library page.');
+  jellyfinPath = path;
+  jellyfinSearch = search;
+  jellyfinItems = append ? [...jellyfinItems, ...result.Items] : result.Items;
+  jellyfinOffset = offset + result.Items.length;
+  jellyfinTotal = result.TotalRecordCount;
+  renderJellyfin();
+}
+
+$('#jellyfin-login').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void run(async () => {
+    const password = $('#jellyfin-password').value;
+    try {
+      const server = $('#jellyfin-server').value.trim();
+      const connection = await connectJellyfin(server, $('#jellyfin-username').value, password);
+      jellyfin = connection;
+      try { await loadJellyfin([]); } catch (error) { jellyfin = undefined; throw error; }
+      try { saveJellyfinServer(server); }
+      catch (error) { report(new Error('Connected, but the Jellyfin server address could not be saved in a cookie.', { cause: error })); }
+      status('Connected to Jellyfin. Browse your library and select audio or video to add.');
+    } finally { $('#jellyfin-password').value = ''; }
+  });
+});
+$('#jellyfin-disconnect').addEventListener('click', () => {
+  jellyfin = undefined;
+  jellyfinSelected.clear();
+  jellyfinItems = [];
+  jellyfinPath = [];
+  jellyfinOffset = 0;
+  jellyfinTotal = 0;
+  jellyfinSearch = '';
+  jellyfinReturnSearch = undefined;
+  $('#jellyfin-search').value = '';
+  renderJellyfin();
+  status('Disconnected from Jellyfin. Your playlist is unchanged.');
+});
+$('#jellyfin-search-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const search = $('#jellyfin-search').value.trim();
+  void run(async () => {
+    await loadJellyfin(jellyfinPath, false, search);
+    jellyfinReturnSearch = undefined;
+    $('#jellyfin-search').value = search;
+    updateControls();
+  });
+});
+$('#jellyfin-clear-search').addEventListener('click', () => void run(async () => {
+  await loadJellyfin(jellyfinPath, false, '');
+  $('#jellyfin-search').value = '';
+}));
+$('#jellyfin-back').addEventListener('click', () => void run(async () => {
+  if (jellyfinReturnSearch && jellyfinPath.length === 1) {
+    const previous = jellyfinReturnSearch;
+    await loadJellyfin(previous.path, false, previous.search);
+    jellyfinReturnSearch = undefined;
+    $('#jellyfin-search').value = previous.search;
+  } else {
+    await loadJellyfin(jellyfinPath.slice(0, -1));
+  }
+}));
+$('#jellyfin-more').addEventListener('click', () => void run(() => loadJellyfin(jellyfinPath, true)));
+$('#jellyfin-items').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-folder]');
+  if (!button || busy) return;
+  const item = jellyfinItems.find((entry) => entry.Id === button.dataset.folder);
+  if (item) void run(async () => {
+    const folder = { id: item.Id, name: item.Name };
+    if (jellyfinSearch) {
+      const previous = { path: jellyfinPath, search: jellyfinSearch };
+      await loadJellyfin([folder], false, '');
+      jellyfinReturnSearch = previous;
+      $('#jellyfin-search').value = '';
+      updateControls();
+    } else {
+      await loadJellyfin([...jellyfinPath, folder]);
+    }
+  });
+});
+$('#jellyfin-items').addEventListener('change', (event) => {
+  const id = event.target.dataset.item;
+  if (!id || busy) return;
+  const item = jellyfinItems.find((entry) => entry.Id === id);
+  if (!item) return;
+  if (event.target.checked) jellyfinSelected.set(id, item);
+  else jellyfinSelected.delete(id);
+  updateControls();
+});
+$('#jellyfin-select-all').addEventListener('click', () => void run(async () => {
+  status('Selecting downloadable media from all pages...');
+  const items = await allSelectableJellyfinItems(jellyfin, {
+    items: jellyfinItems, parentId: jellyfinPath.at(-1)?.id,
+    startIndex: jellyfinOffset, total: jellyfinTotal, search: jellyfinSearch,
+  });
+  for (const item of items) jellyfinSelected.set(item.Id, item);
+  renderJellyfin();
+  status(items.length
+    ? `Selected media from this view. ${jellyfinSelected.size} selected in total; Yoto supports at most 100 tracks.`
+    : 'No downloadable media found in this view.');
+}));
+$('#jellyfin-clear-selection').addEventListener('click', () => {
+  jellyfinSelected.clear();
+  renderJellyfin();
+  status('Cleared all Jellyfin selections.');
+});
+$('#jellyfin-add').addEventListener('click', () => {
+  const sources = [...jellyfinSelected.values()].map((item) => ({
+    name: item.Name,
+    reading: 'Downloading',
+    load: () => jellyfin.download(item),
+    accepted: () => { jellyfinSelected.delete(item.Id); renderJellyfin(); },
+  }));
+  void addSources(sources).then(renderJellyfin).catch(report);
+});
 
 $('#files').addEventListener('change', (event) => {
   const files = [...event.target.files];
@@ -228,8 +453,12 @@ $('#disconnect').addEventListener('click', () => { disconnect(); updateControls(
 $('#publish').addEventListener('click', () => void run(async () => {
   if (published) throw new Error('This playlist was already created. Check your Yoto library.');
   accessToken();
-  status('Uploading your tracks and icons to Yoto...');
-  await publishPlaylist($('#playlist-title').value, tracks, status);
+  try {
+    showLoading('Sending your playlist to Yoto', tracks.length, 'Uploaded');
+    await publishPlaylist($('#playlist-title').value, tracks, updateLoading);
+  } finally {
+    if ($('#loading').open) $('#loading').close();
+  }
   published = true;
   $('#library').hidden = false;
   status('Playlist created in your Yoto library! Link it to a Make Your Own card in the Yoto app or with your player.');
