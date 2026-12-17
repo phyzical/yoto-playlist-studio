@@ -7,6 +7,7 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 - Accepts bulk MP3 files or extracts audio from MP4, MOV, WebM, MKV, AVI and other common media using local FFmpeg WebAssembly.
 - Converts non-MP3 sources to 128 kbps, 44.1 kHz stereo MP3. Existing MP3s are kept unchanged.
 - Lets you rename, preview, remove and reorder tracks. Each track becomes a separately selectable Yoto chapter.
+- When every filename in an added batch contains a number, orders the batch by its first number; otherwise keeps the selection order. Existing tracks stay in their chosen order.
 - Suggests original **16×16 pixel icons** from filename keywords (space, cats, bedtime, trains, stories, etc.). Choose a different template or palette for any track. This is deterministic, template-based art, not a generative AI service; unfamiliar names get a star.
 - Exports a ZIP containing numbered MP3s, matching transparent PNG icons, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
 - Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons and a new playlist directly to your library.

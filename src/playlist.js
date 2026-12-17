@@ -1,5 +1,15 @@
 export const LIMITS = { tracks: 100, trackBytes: 100_000_000, bytes: 500_000_000, trackSeconds: 3600, seconds: 18000 };
 
+export function orderFiles(files) {
+  const numbered = files.map((file) => {
+    const number = file.name.replace(/\.[^/.]+$/, '').match(/\d+/)?.[0];
+    return { file, number: number === undefined ? null : BigInt(number) };
+  });
+  if (numbered.some(({ number }) => number === null)) return [...files];
+  return numbered.sort((a, b) => a.number < b.number ? -1 : a.number > b.number ? 1 : 0)
+    .map(({ file }) => file);
+}
+
 export function validatePlaylist(title, tracks) {
   if (!title.trim()) throw new Error('Give your playlist a title.');
   if (!tracks.length) throw new Error('Add at least one track.');
