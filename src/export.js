@@ -11,7 +11,7 @@ export async function exportPlaylist(title, tracks) {
     const audio = `audio/${name}.mp3`;
     const icon = `icons/${name}.png`;
     files[audio] = [new Uint8Array(await track.audio.arrayBuffer()), { level: 0 }];
-    files[icon] = new Uint8Array(await (await iconPng(track.title, track.kind, track.variant)).arrayBuffer());
+    files[icon] = new Uint8Array(await (await iconPng(track.title, track.kind, track.variant, track.artwork)).arrayBuffer());
     manifest.tracks.push({ title: track.title, audio, icon, duration: track.duration });
   }
   files['playlist.json'] = strToU8(JSON.stringify(manifest, null, 2));

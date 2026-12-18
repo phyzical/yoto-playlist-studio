@@ -1,5 +1,5 @@
 import './style.css';
-import { iconKinds, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
+import { artworkToIcon, iconChoices, iconLabel, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
 import { checkSource, prepareAudio } from './media.js';
 import { exportPlaylist } from './export.js';
 import { LIMITS, orderFiles } from './playlist.js';
@@ -109,13 +109,20 @@ document.querySelector('#app').innerHTML = `
           <a id="library" class="library-link" href="https://my.yotoplay.com/" target="_blank" rel="noreferrer" hidden>Open Yoto to find and link your playlist ↗</a>
         </section>
         <section class="privacy-note"><span class="privacy-mark" aria-hidden="true">✳</span><div><strong>A little more private.</strong><p>Conversion and pixel art happen in your browser. No media leaves your device unless you choose to publish to Yoto.</p></div></section>
-        <section class="tips"><h3>Small pixels. Big personality.</h3><p>Try names like “Rocket adventure” or “Bedtime stories”. We match words to hand-drawn pixel templates, then pick a colour palette. No AI service or API key needed.</p><p>100 tracks · 60 minutes / 100 MB each<br>5 hours / 500 MB per playlist</p></section>
+        <section class="tips"><h3>Small pixels. Big personality.</h3><p>Jellyfin artwork becomes pixel art when available. Otherwise, we match track names to icons. Search the library to choose your own. No AI service or API key needed.</p><p>100 tracks · 60 minutes / 100 MB each<br>5 hours / 500 MB per playlist</p></section>
       </aside>
     </div>
     <div id="status" class="status" role="status" aria-live="polite">Ready for your first track. Files are held in memory; keep this tab open.</div>
     <div id="error" class="error" role="alert" hidden></div>
   </main>
   <footer><span>Made for little listeners &amp; the people who make their playlists.</span><span>Independent project. Not affiliated with Yoto.</span></footer>
+  <dialog id="icon-picker" class="icon-picker" aria-labelledby="icon-picker-title">
+    <div class="icon-picker-heading"><h2 id="icon-picker-title">Choose an icon</h2><button id="icon-picker-close" class="text-button" type="button">Close</button></div>
+    <label class="input-label" for="icon-search">Search icons</label>
+    <input id="icon-search" type="search" placeholder="Search by name" autocomplete="off" />
+    <p id="icon-results-count" role="status" aria-live="polite"></p>
+    <div id="icon-results" class="icon-results"></div>
+  </dialog>
   <dialog id="loading" class="loading" aria-labelledby="loading-title" aria-describedby="loading-message">
     <div class="loading-spinner" aria-hidden="true"></div>
     <h2 id="loading-title"></h2>
@@ -220,13 +227,36 @@ function updateControls() {
   $('#dropzone').classList.toggle('disabled', busy);
 }
 
+function trackPreview(track) {
+  return track.kind === 'artwork'
+    ? `<img src="${escape(track.artworkUrl)}" alt="" />`
+    : iconSvg(track.title, track.kind, track.variant);
+}
+
+let iconPickerTrackId;
+function renderIconChoices(track) {
+  const choices = iconChoices($('#icon-search').value, !!track.artwork);
+  $('#icon-results-count').textContent = choices.length ? `${choices.length} icons` : 'No matching icons.';
+  $('#icon-results').innerHTML = choices.map(({ kind, label }) => `
+    <button type="button" class="icon-choice" data-kind="${escape(kind)}" aria-label="${escape(label)}" aria-pressed="${kind === track.kind}">
+      <span class="icon-choice-preview">${kind === 'artwork' ? `<img src="${escape(track.artworkUrl)}" alt="" />` : iconSvg(track.title, kind, track.variant)}</span>
+      <span>${escape(label)}</span>
+    </button>`).join('');
+}
+
+function refreshTrackIcon(track, row) {
+  row.querySelector('.pixel-preview').innerHTML = trackPreview(track);
+  row.querySelector('[data-action="choose-icon"]').textContent = iconLabel(track.kind);
+  row.querySelector('[data-action="palette"]').disabled = track.kind === 'artwork';
+}
+
 function renderTracks() {
   $('#tracks').innerHTML = tracks.map((track, index) => `
     <article class="track" data-id="${track.id}">
       <div class="track-position">${String(index + 1).padStart(2, '0')}</div>
-      <div class="pixel-preview" aria-hidden="true">${iconSvg(track.title, track.kind, track.variant)}</div>
+      <div class="pixel-preview" aria-hidden="true">${trackPreview(track)}</div>
       <div class="track-info"><label class="sr-only" for="title-${track.id}">Track ${index + 1} title</label><input id="title-${track.id}" data-action="title" value="${escape(track.title)}" maxlength="160" ${busy ? 'disabled' : ''} /><span class="${track.error ? 'track-error' : ''}">${escape(track.error || (track.audio ? `${time(track.duration)} · MP3 · ${(track.audio.size / 1_000_000).toFixed(1)} MB` : track.progress))}</span>
-      <div class="icon-options"><label class="sr-only" for="icon-${track.id}">Icon for track ${index + 1}</label><select id="icon-${track.id}" data-action="icon" ${busy ? 'disabled' : ''}>${iconKinds.map((kind) => `<option ${kind === track.kind ? 'selected' : ''}>${kind}</option>`).join('')}</select><button data-action="palette" class="text-button" ${busy ? 'disabled' : ''} aria-label="Change colour palette for track ${index + 1}">New colours</button></div>
+      <div class="icon-options"><button data-action="choose-icon" class="icon-picker-button" ${busy ? 'disabled' : ''} aria-label="Choose icon for track ${index + 1}">${escape(iconLabel(track.kind))}</button><button data-action="palette" class="text-button" ${busy || track.kind === 'artwork' ? 'disabled' : ''} aria-label="Change colour palette for track ${index + 1}">New colours</button></div>
       ${track.audio ? `<audio controls preload="none" src="${track.url}" aria-label="Preview track ${index + 1}"></audio>` : ''}</div>
       <div class="track-actions"><button data-action="up" aria-label="Move track ${index + 1} up" ${busy || index === 0 ? 'disabled' : ''}>↑</button><button data-action="down" aria-label="Move track ${index + 1} down" ${busy || index === tracks.length - 1 ? 'disabled' : ''}>↓</button><button data-action="remove" aria-label="Remove track ${index + 1}" ${busy ? 'disabled' : ''}>×</button></div>
     </article>
@@ -302,6 +332,19 @@ async function addSources(sources) {
           updateLoading(`${file.name}: ${message}`, index);
         }));
         track.url = URL.createObjectURL(track.audio);
+        if (source.loadArtwork) {
+          try {
+            updateLoading(`Creating artwork for ${file.name}...`, index);
+            const image = await source.loadArtwork();
+            if (image) {
+              track.artwork = await artworkToIcon(image);
+              track.artworkUrl = URL.createObjectURL(track.artwork);
+              track.kind = 'artwork';
+            }
+          } catch (error) {
+            report(new Error(`Could not create Jellyfin artwork for "${title}". The suggested icon was kept. ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+          }
+        }
       } catch (error) {
         track.error = error instanceof Error ? error.message : String(error);
         report(error);
@@ -453,6 +496,7 @@ $('#jellyfin-add').addEventListener('click', () => {
     name: item.Name,
     reading: 'Downloading',
     load: () => jellyfin.download(item),
+    loadArtwork: () => jellyfin.artwork(item),
     accepted: () => { jellyfinSelected.delete(item.Id); renderJellyfin(); },
   }));
   void addSources(sources).then(renderJellyfin).catch(report);
@@ -479,8 +523,16 @@ $('#tracks').addEventListener('click', (event) => {
   const track = tracks[index];
   if (!track) return;
   const action = button.dataset.action;
-  if (action === 'remove') {
+  if (action === 'choose-icon') {
+    iconPickerTrackId = track.id;
+    $('#icon-search').value = '';
+    renderIconChoices(track);
+    $('#icon-picker').showModal();
+    $('#icon-search').focus();
+    return;
+  } else if (action === 'remove') {
     if (track.url) URL.revokeObjectURL(track.url);
+    if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
     tracks.splice(index, 1);
   } else if (action === 'palette') {
     track.variant++;
@@ -495,18 +547,33 @@ $('#tracks').addEventListener('click', (event) => {
 $('#tracks').addEventListener('change', (event) => {
   if (busy) return;
   const action = event.target.dataset.action;
-  if (action !== 'title' && action !== 'icon') return;
+  if (action !== 'title') return;
   const row = event.target.closest('[data-id]');
   const track = tracks.find((track) => track.id === row?.dataset.id);
   if (!track) return;
   if (action === 'title') {
     track.title = event.target.value.trim();
-    track.kind = suggestIcon(track.title);
+    if (track.kind !== 'artwork' && !track.iconChosen) track.kind = suggestIcon(track.title);
     event.target.value = track.title;
   }
-  if (action === 'icon') track.kind = event.target.value;
-  row.querySelector('.pixel-preview').innerHTML = iconSvg(track.title, track.kind, track.variant);
-  row.querySelector('select').value = track.kind;
+  refreshTrackIcon(track, row);
+  invalidatePublished();
+  updateControls();
+});
+$('#icon-search').addEventListener('input', () => {
+  const track = tracks.find((entry) => entry.id === iconPickerTrackId);
+  if (track) renderIconChoices(track);
+});
+$('#icon-picker-close').addEventListener('click', () => $('#icon-picker').close());
+$('#icon-results').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-kind]');
+  const track = tracks.find((entry) => entry.id === iconPickerTrackId);
+  if (!button || !track) return;
+  track.kind = button.dataset.kind;
+  track.iconChosen = true;
+  const row = [...$('#tracks').querySelectorAll('[data-id]')].find((entry) => entry.dataset.id === track.id);
+  if (row) refreshTrackIcon(track, row);
+  $('#icon-picker').close();
   invalidatePublished();
   updateControls();
 });
