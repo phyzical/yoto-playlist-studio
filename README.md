@@ -52,6 +52,12 @@ Run the published Docker image:
 docker run --rm -p 8080:80 ghcr.io/phyzical/yoto-playlist-studio:latest
 ```
 
+To prefill the Yoto client ID from `.env` (`VITE_YOTO_CLIENT_ID=your-public-client-id`), pass the file at container startup:
+
+```sh
+docker run --rm -p 8080:80 --env-file .env ghcr.io/phyzical/yoto-playlist-studio:latest
+```
+
 Alternatively, build and run the Docker image locally with Make:
 
 ```sh
@@ -75,9 +81,11 @@ Visit `http://localhost:8080`. For remote access, put the container behind an HT
 1. Obtain your own public browser-app client ID through the [Yoto developer programme](https://yoto.dev/). Do not use another application's ID or put a client secret in this app.
 2. Register your hosting origin as an allowed web origin and the **exact callback URL displayed in the connection panel** (including its trailing slash). For Vite this is normally `http://localhost:5173/`; Docker is `http://localhost:8080/`.
 3. Ensure your app is granted `user:content:manage`. It includes icon upload permissions. No player-control permissions are requested.
-4. Enter the client ID in the connection panel and sign in **before adding files**. Optionally copy `.env.example` to `.env.local` and set `VITE_YOTO_CLIENT_ID` before building to prefill the ID. The Docker UI accepts the ID at runtime; Vite environment variables are build-time only.
+4. Enter the client ID in the connection panel and sign in **before adding files**. Docker can prefill it from an env file at container startup; only the public client ID is exposed to the browser. For Vite, optionally copy `.env.example` to `.env.local` and set the variable before building; Vite environment variables are build-time only.
 5. Add and prepare files, review the playlist, check the upload-permission box, then select **Create Yoto playlist**.
 6. Open your Yoto library and link the finished playlist to a physical Make Your Own card using the Yoto app or player. The studio does not write to physical cards.
+
+When connected, the studio lists your existing MYO playlists and refreshes the list after creating one. This shows user-owned MYO content, not purchased cards in your family library. The existing `user:content:manage` scope includes the view permission needed for this list.
 
 Authentication uses a one-time state value and PKCE verifier. The access token is kept in this tab's session storage, never local storage. No refresh token is requested; reconnect when your session expires. Disconnect clears local tokens, not the Yoto login session. Signing in redirects away and discards any in-memory playlist.
 
@@ -87,7 +95,7 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 
 ## Limits and behaviour
 
-- Enforces Yoto's [published MYO limits](https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl): 100 tracks; 100 MB / 60 minutes per prepared track; 500 MB / 5 hours total. MB is treated conservatively as decimal bytes.
+- Enforces Yoto's [published MYO limits](https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl): 140 characters per playlist title; 100 tracks; 100 MB / 60 minutes per prepared track; 500 MB / 5 hours total. MB is treated conservatively as decimal bytes.
 - Source files have no application-imposed size cap. Yoto's size limits apply to the prepared audio, not the source videos. Conversion runs sequentially; actual processing capacity is limited by the browser, WebAssembly and available device memory.
 - Keep the tab open. Reloading, navigating away or closing it discards all local tracks; download the ZIP to keep them. ZIP export also needs additional memory.
 - A progress screen shows the current step and track count while media is prepared or uploaded to Yoto. The preparation count includes failed files; review any errors afterwards.

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./auth.js', () => ({ accessToken: vi.fn(() => 'token') }));
 vi.mock('./icons.js', () => ({ iconPng: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
-import { publishPlaylist, uploadAudio } from './yoto.js';
+import { listMyPlaylists, publishPlaylist, uploadAudio } from './yoto.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const transcode = { transcodedSha256: 'hash', transcodedInfo: { duration: 30, fileSize: 500, channels: 2, format: 'mp3' } };
@@ -9,6 +9,24 @@ beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Yoto publishing protocol', () => {
+  it('lists the signed-in user’s MYO playlists', async () => {
+    fetch.mockResolvedValueOnce(json({ cards: [{ cardId: 'abc12', title: 'Bedtime stories' }] }));
+
+    await expect(listMyPlaylists()).resolves.toEqual([{ cardId: 'abc12', title: 'Bedtime stories' }]);
+    expect(fetch).toHaveBeenCalledWith('https://api.yotoplay.com/content/mine', expect.objectContaining({
+      headers: { Accept: 'application/json', Authorization: 'Bearer token' },
+    }));
+  });
+  it('rejects an invalid MYO playlist listing', async () => {
+    fetch.mockResolvedValueOnce(json({ cards: [{ title: 'No ID' }] }));
+
+    await expect(listMyPlaylists()).rejects.toThrow('invalid playlist listing');
+  });
+  it('includes Yoto error details in failed API requests', async () => {
+    fetch.mockResolvedValueOnce(new Response('{"message":"title is too long"}', { status: 400 }));
+
+    await expect(listMyPlaylists()).rejects.toThrow('Response: {"message":"title is too long"}');
+  });
   it('uploads audio to signed storage without leaking the bearer token, then creates the card', async () => {
     fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
       .mockResolvedValueOnce(new Response(null))
@@ -27,8 +45,8 @@ describe('Yoto publishing protocol', () => {
     expect(fetch.mock.calls[1][0]).toBe('https://storage.example/file');
     expect(fetch.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'audio/mpeg' });
     const iconCall = fetch.mock.calls[3];
-    expect(iconCall[1].body).toBeInstanceOf(FormData);
-    expect(iconCall[1].headers['Content-Type']).toBeUndefined();
+    expect(iconCall[1].body).toBeInstanceOf(Blob);
+    expect(iconCall[1].headers['Content-Type']).toBe('image/png');
     const create = fetch.mock.calls[4];
     expect(create[0]).toBe('https://api.yotoplay.com/content');
     expect(JSON.parse(create[1].body).content.chapters[0].tracks[0].trackUrl).toBe('yoto:#hash');

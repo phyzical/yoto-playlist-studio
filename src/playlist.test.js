@@ -48,6 +48,7 @@ describe('Yoto limits', () => {
   });
   it.each([
     ['title', '', [prepared()]],
+    ['title length', 'A'.repeat(LIMITS.titleCharacters + 1), [prepared()]],
     ['empty playlist', 'Album', []],
     ['count', 'Album', Array.from({ length: 101 }, () => prepared())],
     ['unprepared', 'Album', [prepared({ audio: null })]],
@@ -80,10 +81,19 @@ describe('Yoto content', () => {
   it('rejects incomplete or oversized transcoded media rather than publishing an invalid card', () => {
     const track = uploaded();
     delete track.transcode.transcodedInfo;
-    expect(() => createYotoContent('Album', [track])).toThrow('incomplete');
+    expect(() => createYotoContent('Album', [track])).toThrow('duration, file size, format');
     const large = uploaded();
     large.transcode.transcodedInfo.duration = 3601;
     expect(() => createYotoContent('Album', [large])).toThrow('60 minute');
+  });
+  it('uses Yoto’s returned format and omits optional unknown channel metadata', () => {
+    const track = uploaded();
+    track.transcode.transcodedInfo.format = 'ogg';
+    delete track.transcode.transcodedInfo.channels;
+
+    const content = createYotoContent('Album', [track]);
+    expect(content.content.chapters[0].tracks[0].format).toBe('ogg');
+    expect(content.content.chapters[0].tracks[0]).not.toHaveProperty('channels');
   });
   it.each([1, 'mono'])('normalizes %s channel metadata', (channels) => {
     const track = uploaded();

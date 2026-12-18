@@ -4,12 +4,19 @@ import { checkSource, prepareAudio } from './media.js';
 import { exportPlaylist } from './export.js';
 import { LIMITS, orderFiles } from './playlist.js';
 import { accessToken, beginLogin, disconnect, finishLogin, isConnected, redirectUri, restoreSession } from './auth.js';
-import { publishPlaylist } from './yoto.js';
+import { readRuntimeClientId } from './runtime-config.js';
+import { listMyPlaylists, publishPlaylist } from './yoto.js';
 import { allSelectableJellyfinItems, connectJellyfin, isVisibleJellyfinItem, savedJellyfinServer, saveJellyfinServer } from './jellyfin.js';
 
 const tracks = [];
 let busy = false;
 let published = false;
+let yotoPlaylists = null;
+let yotoPlaylistsLoading = false;
+let yotoPlaylistsError = '';
+let loadingProgress = 0;
+let loadingCompleted = 0;
+let loadingProgressTimer;
 let jellyfin;
 let jellyfinPath = [];
 let jellyfinItems = [];
@@ -39,7 +46,7 @@ document.querySelector('#app').innerHTML = `
       <section class="editor panel" aria-labelledby="playlist-heading">
         <div class="section-top"><div><div class="eyebrow">YOUR NEXT MIX</div><h2 id="playlist-heading">The playlist</h2></div><span id="track-count" class="pill">0 / 100 tracks</span></div>
         <label class="input-label" for="playlist-title">Playlist name</label>
-        <input id="playlist-title" maxlength="160" value="My little adventures" placeholder="Give this adventure a name" />
+        <input id="playlist-title" maxlength="140" value="My little adventures" placeholder="Give this adventure a name" />
         <label class="dropzone" id="dropzone" for="files"><span class="upload-mark" aria-hidden="true">↑</span><strong>Drop your audio &amp; video here</strong><span>or <u>choose files</u> to start your mix</span><small>MP3, MP4, MOV, WebM, WAV &amp; more · processed on your device</small></label>
         <input id="files" class="file-input" type="file" multiple accept=".mp3,.mp4,.m4v,.mov,.webm,.mkv,.avi,.m4a,.m4b,.aac,.wav,.ogg,.flac" />
         <details class="jellyfin">
@@ -92,6 +99,11 @@ document.querySelector('#app').innerHTML = `
             <p class="small">Connect before adding files. Sign-in redirects to Yoto and clears the local playlist. Sessions last until expiry or this tab closes.</p>
             <button id="connect" class="button secondary">Sign in with Yoto ↗</button><button id="disconnect" class="text-button" hidden>Disconnect</button></div>
           </details>
+          <section id="existing-playlists" class="existing-playlists" aria-labelledby="existing-playlists-title" hidden>
+            <div class="existing-playlists-heading"><h3 id="existing-playlists-title">Your existing MYO playlists</h3><button id="refresh-playlists" class="text-button" type="button">Refresh</button></div>
+            <p id="yoto-playlists-status" role="status" aria-live="polite"></p>
+            <ul id="yoto-playlists"></ul>
+          </section>
           <button id="publish" class="button secondary" disabled>Create Yoto playlist <span aria-hidden="true">↗</span></button>
           <label class="consent"><input id="consent" type="checkbox" /> I have permission to use this audio and agree to upload the tracks and icons to Yoto.</label>
           <a id="library" class="library-link" href="https://my.yotoplay.com/" target="_blank" rel="noreferrer" hidden>Open Yoto to find and link your playlist ↗</a>
@@ -109,33 +121,56 @@ document.querySelector('#app').innerHTML = `
     <h2 id="loading-title"></h2>
     <div role="status" aria-live="polite">
       <p id="loading-message"></p>
-      <progress id="loading-progress" aria-label="Track progress"></progress>
+      <progress id="loading-progress" aria-label="Approximate track progress"></progress>
       <p id="loading-count"></p>
     </div>
-    <p class="loading-note">Keep this tab open while we work.</p>
+    <p class="loading-note">Progress is approximate; the count shows completed tracks. Keep this tab open while we work.</p>
   </dialog>
 `;
 
 const $ = (selector) => document.querySelector(selector);
 $('#callback').textContent = redirectUri();
-$('#client-id').value = import.meta.env.VITE_YOTO_CLIENT_ID || '';
+const buildClientId = import.meta.env.VITE_YOTO_CLIENT_ID || '';
+let clientIdEdited = false;
+$('#client-id').value = buildClientId;
+$('#client-id').addEventListener('input', () => { clientIdEdited = true; });
 
 function status(message) { $('#status').textContent = message; }
 let loadingTotal = 0;
 let loadingLabel = '';
+function animateLoadingProgress() {
+  if (!$('#loading').open) return;
+  const ceiling = Math.min(loadingTotal, loadingCompleted + (loadingCompleted < loadingTotal ? 0.9 : 0));
+  if (loadingProgress < ceiling) {
+    loadingProgress = Math.min(ceiling, loadingProgress + 0.008 + Math.random() * 0.018);
+    $('#loading-progress').value = loadingProgress;
+  }
+  loadingProgressTimer = setTimeout(animateLoadingProgress, 250 + Math.random() * 500);
+}
 function showLoading(title, total, label) {
+  clearTimeout(loadingProgressTimer);
+  loadingProgress = 0;
+  loadingCompleted = 0;
   loadingTotal = total;
   loadingLabel = label;
   $('#loading-title').textContent = title;
   $('#loading-progress').max = total;
   updateLoading('Getting things ready...', 0);
   $('#loading').showModal();
+  animateLoadingProgress();
 }
 function updateLoading(message, completed) {
   $('#loading-message').textContent = message;
-  $('#loading-progress').value = completed;
+  loadingCompleted = Math.max(loadingCompleted, Math.min(loadingTotal, completed));
+  loadingProgress = Math.max(loadingProgress, loadingCompleted);
+  $('#loading-progress').value = loadingProgress;
   $('#loading-count').textContent = `${loadingLabel} ${completed} / ${loadingTotal} tracks`;
   status(message);
+}
+function closeLoading() {
+  clearTimeout(loadingProgressTimer);
+  loadingProgressTimer = undefined;
+  if ($('#loading').open) $('#loading').close();
 }
 $('#loading').addEventListener('cancel', (event) => event.preventDefault());
 function report(error) {
@@ -144,6 +179,9 @@ function report(error) {
   $('#error').textContent = error instanceof Error ? error.message : String(error);
 }
 function clearError() { $('#error').hidden = true; }
+void readRuntimeClientId().then((runtimeClientId) => {
+  if (runtimeClientId && !clientIdEdited && $('#client-id').value === buildClientId) $('#client-id').value = runtimeClientId;
+}).catch(report);
 try { $('#jellyfin-server').value = savedJellyfinServer(); } catch (error) { report(error); }
 function invalidatePublished() {
   published = false;
@@ -155,6 +193,8 @@ function updateControls() {
   $('#export').disabled = busy || !ready;
   $('#publish').disabled = busy || !ready || !isConnected() || !$('#consent').checked || published;
   $('#publish').firstChild.textContent = published ? 'Playlist created ' : 'Create Yoto playlist ';
+  $('#existing-playlists').hidden = !isConnected();
+  $('#refresh-playlists').disabled = busy || yotoPlaylistsLoading;
   for (const selector of ['#connect', '#disconnect', '#playlist-title', '#client-id', '#files', '#consent']) {
     $(selector).disabled = busy;
   }
@@ -192,6 +232,38 @@ function renderTracks() {
     </article>
   `).join('');
   updateControls();
+}
+
+function renderYotoPlaylists() {
+  $('#yoto-playlists').innerHTML = (yotoPlaylists || [])
+    .map(({ title }) => `<li>${escape(title)}</li>`).join('');
+  $('#yoto-playlists-status').textContent = yotoPlaylistsLoading
+    ? 'Loading your playlists...'
+    : yotoPlaylistsError
+      ? `Could not load playlists: ${yotoPlaylistsError}`
+      : yotoPlaylists === null
+        ? 'Connect your Yoto account to see your playlists.'
+        : yotoPlaylists.length
+          ? `${yotoPlaylists.length} playlist${yotoPlaylists.length === 1 ? '' : 's'}`
+          : 'No MYO playlists found.';
+}
+
+async function loadYotoPlaylists() {
+  if (!isConnected() || yotoPlaylistsLoading) return;
+  yotoPlaylistsLoading = true;
+  yotoPlaylistsError = '';
+  renderYotoPlaylists();
+  updateControls();
+  try {
+    yotoPlaylists = await listMyPlaylists();
+  } catch (error) {
+    yotoPlaylistsError = error instanceof Error ? error.message : String(error);
+    throw error;
+  } finally {
+    yotoPlaylistsLoading = false;
+    renderYotoPlaylists();
+    updateControls();
+  }
 }
 
 async function addSources(sources) {
@@ -239,7 +311,7 @@ async function addSources(sources) {
     }
     status('Finished processing files. Review the titles, icons, and play order; check any errors and remove failed tracks before exporting.');
   } finally {
-    if ($('#loading').open) $('#loading').close();
+    closeLoading();
     busy = false;
     renderTracks();
   }
@@ -449,7 +521,15 @@ $('#connect').addEventListener('click', () => void run(async () => {
   if (tracks.length && !window.confirm('Signing in redirects to Yoto and clears this playlist. Download a ZIP first if you need to keep it. Continue?')) return;
   await beginLogin($('#client-id').value);
 }));
-$('#disconnect').addEventListener('click', () => { disconnect(); updateControls(); status('Disconnected. The local playlist is unchanged.'); });
+$('#disconnect').addEventListener('click', () => {
+  disconnect();
+  yotoPlaylists = null;
+  yotoPlaylistsError = '';
+  renderYotoPlaylists();
+  updateControls();
+  status('Disconnected. The local playlist is unchanged.');
+});
+$('#refresh-playlists').addEventListener('click', () => void run(loadYotoPlaylists));
 $('#publish').addEventListener('click', () => void run(async () => {
   if (published) throw new Error('This playlist was already created. Check your Yoto library.');
   accessToken();
@@ -457,11 +537,12 @@ $('#publish').addEventListener('click', () => void run(async () => {
     showLoading('Sending your playlist to Yoto', tracks.length, 'Uploaded');
     await publishPlaylist($('#playlist-title').value, tracks, updateLoading);
   } finally {
-    if ($('#loading').open) $('#loading').close();
+    closeLoading();
   }
   published = true;
   $('#library').hidden = false;
   status('Playlist created in your Yoto library! Link it to a Make Your Own card in the Yoto app or with your player.');
+  try { await loadYotoPlaylists(); } catch (error) { report(error); }
 }));
 window.addEventListener('beforeunload', (event) => {
   if (tracks.length) { event.preventDefault(); event.returnValue = ''; }
@@ -470,6 +551,9 @@ window.addEventListener('beforeunload', (event) => {
 try {
   restoreSession();
   await finishLogin();
-  if (isConnected()) status('Connected to Yoto. Add your files to start a playlist.');
+  if (isConnected()) {
+    status('Connected to Yoto. Add your files to start a playlist.');
+    await loadYotoPlaylists();
+  }
 } catch (error) { report(error); }
 renderTracks();

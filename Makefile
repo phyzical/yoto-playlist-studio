@@ -14,4 +14,8 @@ run:
 			yoto-playlist-studio|yoto-playlist-studio:latest) docker stop "$$container" ;; \
 		esac; \
 	done
-	docker run --rm -p $(PORT):80 yoto-playlist-studio
+	if [ -f .env ]; then \
+		docker run --rm --env-file .env -p $(PORT):80 yoto-playlist-studio; \
+	else \
+		docker run --rm -p $(PORT):80 yoto-playlist-studio; \
+	fi
