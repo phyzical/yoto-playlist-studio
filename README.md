@@ -118,4 +118,4 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 - More pixel motifs and a small pixel editor.
 - Resumable uploads and explicit cancellation for large batches.
 
-Independent project; not affiliated with or endorsed by Yoto. No project license has been selected yet. FFmpeg WebAssembly and other dependencies retain their own licenses; review their distribution obligations before redistributing builds (the included FFmpeg core contains GPL components).
+This is a vibe-coded side project I built for my wife. It is independent of Yoto, not endorsed by them, and provided as-is without guarantees or support. No project license has been selected yet. FFmpeg WebAssembly and other dependencies retain their own licenses; review their distribution obligations before redistributing builds (the included FFmpeg core contains GPL components).
