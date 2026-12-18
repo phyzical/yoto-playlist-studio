@@ -118,4 +118,4 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 - More pixel motifs and a small pixel editor.
 - Resumable uploads and explicit cancellation for large batches.
 
-Independent project; not affiliated with or endorsed by Yoto. No project license has been selected yet. FFmpeg WebAssembly and other dependencies retain their own licenses; review their distribution obligations before redistributing builds (the included FFmpeg core contains GPL components).
+This is a vibe-coded side project I built for my partner. It is independent of Yoto, not endorsed by them, and provided as-is without guarantees. Original project code and documentation are licensed under the [Yoto Playlist Studio No-Cost Redistribution License](LICENSE), a custom source-available license that prohibits charging specifically for copies of the project while permitting other commercial use. It is not an OSI-approved open-source license. Third-party dependencies and assets retain their own licenses; review their distribution obligations before redistributing builds (the included FFmpeg core contains GPL components).

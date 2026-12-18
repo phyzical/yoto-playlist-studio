@@ -94,8 +94,11 @@ document.querySelector('#app').innerHTML = `
           <span class="button-note">MP3 files + matching PNG icons + playlist manifest</span>
           <div class="divider"><span>OR SEND IT STRAIGHT TO YOTO</span></div>
           <details id="account"><summary>Connect your Yoto account <span id="connection" class="connection">Not connected</span></summary>
-            <div class="account-content"><p>Use your own <a href="https://yoto.dev/authentication/browser-auth/" target="_blank" rel="noreferrer">Yoto developer app</a>. Register this exact callback URL and its origin:</p><code id="callback"></code>
-            <label class="input-label" for="client-id">Public client ID (not a secret)</label><input id="client-id" autocomplete="off" placeholder="Your Yoto client ID" />
+            <div class="account-content">
+            <details class="developer-app-settings"><summary>Use your own Yoto developer app (optional)</summary>
+              <div class="developer-app-content"><p>Register this exact callback URL and its origin in your <a href="https://yoto.dev/authentication/browser-auth/" target="_blank" rel="noreferrer">Yoto developer app</a>:</p><code id="callback"></code>
+              <label class="input-label" for="client-id">Public client ID (not a secret)</label><input id="client-id" autocomplete="off" placeholder="Your Yoto client ID" /></div>
+            </details>
             <p class="small">Connect before adding files. Sign-in redirects to Yoto and clears the local playlist. Sessions last until expiry or this tab closes.</p>
             <button id="connect" class="button secondary">Sign in with Yoto ↗</button><button id="disconnect" class="text-button" hidden>Disconnect</button></div>
           </details>

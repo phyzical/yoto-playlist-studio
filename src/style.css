@@ -531,6 +531,22 @@ summary::marker {
   color: #77836f;
   padding-bottom: 18px
 }
+.developer-app-settings {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #e1e4d7;
+  border-radius: 8px;
+  background: #f8f8ef
+}
+.developer-app-settings summary {
+  margin-bottom: 0
+}
+.developer-app-settings[open] summary {
+  margin-bottom: 12px
+}
+.developer-app-content p:first-child {
+  margin-top: 0
+}
 .account-content code {
   display: block;
   overflow-wrap: anywhere;
