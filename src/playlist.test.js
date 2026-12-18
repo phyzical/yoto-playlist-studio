@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createYotoContent, LIMITS, orderFiles, safeName, trackName, validatePlaylist } from './playlist.js';
-import { iconKinds, iconPixels, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
+import { artworkToIcon, iconChoices, iconKinds, iconLabel, iconPixels, iconPng, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
 import { checkSource } from './media.js';
 
 const prepared = (overrides = {}) => ({ title: 'Moon story', audio: { size: 1000 }, duration: 60, ...overrides });
@@ -103,11 +103,40 @@ describe('Yoto content', () => {
 });
 
 describe('filename-based artwork and exports', () => {
+  it('converts rectangular artwork into a 16×16 PNG and uses it as the selected icon', async () => {
+    const pixels = new Uint8ClampedArray(32 * 24 * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = (i / 4) % 32 < 16 ? 255 : 0;
+      pixels[i + 2] = 100;
+      pixels[i + 3] = 255;
+    }
+    const icon = await artworkToIcon({ width: 32, height: 24, data: pixels });
+    const bytes = new Uint8Array(await icon.arrayBuffer());
+    const png = new DataView(bytes.buffer);
+    expect(icon.type).toBe('image/png');
+    expect([...bytes.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect([png.getUint32(16), png.getUint32(20)]).toEqual([16, 16]);
+    expect(await iconPng('Story', 'artwork', 0, icon)).toBe(icon);
+    await expect(iconPng('Story', 'artwork', 0)).rejects.toThrow('artwork icon is missing');
+  });
   it('cleans file extensions and separators without stripping ordering', () => {
     expect(titleFromFilename('01_Bedtime-stories.MP4')).toBe('01 Bedtime stories');
     expect(suggestIcon(titleFromFilename('01_Bedtime-stories.MP4'))).toBe('moon');
     expect(suggestIcon('Rocket adventure')).toBe('rocket');
     expect(suggestIcon('Unfamiliar name')).toBe('star');
+  });
+  it('suggests a library icon when no template matches and searches all available icon sources', () => {
+    expect(suggestIcon('Coffee time')).toBe('pixel:coffee');
+    expect(iconLabel('pixel:coffee')).toBe('coffee (pixelarticons)');
+    expect(iconChoices('COFFEE').map(({ kind }) => kind)).toContain('pixel:coffee');
+    expect(iconChoices('art').map(({ kind }) => kind)).not.toContain('pixel:coffee');
+    expect(iconChoices('alarm clock').map(({ kind }) => kind)).toContain('pixel:alarm-clock');
+    expect(iconChoices('jellyfin', true).map(({ kind }) => kind)).toEqual(['artwork']);
+    expect(iconChoices('jellyfin', false)).toEqual([]);
+    expect(iconChoices('not-a-real-icon-name')).toEqual([]);
+    expect(iconSvg('Coffee', 'pixel:coffee', 0)).toContain('<path');
+    expect(iconSvg('Coffee', 'pixel:coffee', 0)).not.toBe(iconSvg('Coffee', 'pixel:coffee', 1));
+    expect(() => iconSvg('Coffee', 'pixel:missing', 0)).toThrow('Unknown icon');
   });
   it('keeps every motif inside 16x16 and makes palette changes deterministic', () => {
     for (const kind of iconKinds) {

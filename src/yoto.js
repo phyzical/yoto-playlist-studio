@@ -60,7 +60,7 @@ export async function publishPlaylist(title, tracks, onProgress) {
     const result = await request(`/media/displayIcons/user/me/upload?autoConvert=false&filename=${encodeURIComponent(track.title)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'image/png' },
-      body: await iconPng(track.title, track.kind, track.variant),
+      body: await iconPng(track.title, track.kind, track.variant, track.artwork),
     });
     if (!result.displayIcon?.mediaId) throw new Error(`Yoto did not return an icon ID for "${track.title}".`);
     uploaded.push({ title: track.title, transcode, mediaId: result.displayIcon.mediaId });

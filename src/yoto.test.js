@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./auth.js', () => ({ accessToken: vi.fn(() => 'token') }));
-vi.mock('./icons.js', () => ({ iconPng: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
+vi.mock('./icons.js', () => ({ iconPng: vi.fn(async (title, kind, variant, artwork) => artwork || new Blob(['png'], { type: 'image/png' })) }));
 import { listMyPlaylists, publishPlaylist, uploadAudio } from './yoto.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
@@ -34,8 +34,9 @@ describe('Yoto publishing protocol', () => {
       .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
       .mockResolvedValueOnce(json({ cardId: 'card' }));
     const progress = vi.fn();
+    const artwork = new Blob(['artwork'], { type: 'image/png' });
     await expect(publishPlaylist('Mix', [{
-      title: 'Rocket', audio: new Blob(['mp3']), duration: 30, kind: 'rocket', variant: 0,
+      title: 'Rocket', audio: new Blob(['mp3']), duration: 30, kind: 'artwork', variant: 0, artwork,
     }], progress)).resolves.toEqual({ cardId: 'card' });
     expect(progress.mock.calls).toEqual([
       ['Uploading 1/1: Rocket', 0],
@@ -45,7 +46,7 @@ describe('Yoto publishing protocol', () => {
     expect(fetch.mock.calls[1][0]).toBe('https://storage.example/file');
     expect(fetch.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'audio/mpeg' });
     const iconCall = fetch.mock.calls[3];
-    expect(iconCall[1].body).toBeInstanceOf(Blob);
+    expect(iconCall[1].body).toBe(artwork);
     expect(iconCall[1].headers['Content-Type']).toBe('image/png');
     const create = fetch.mock.calls[4];
     expect(create[0]).toBe('https://api.yotoplay.com/content');
