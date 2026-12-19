@@ -92,7 +92,7 @@ const librarySuggestions = libraryNames
 export function iconChoices(query = '', hasArtwork = false) {
   const terms = query.toLowerCase().trim().replace(/[-_]+/g, ' ').split(/\s+/).filter(Boolean);
   const choices = [
-    ...(hasArtwork ? [{ kind: 'artwork', label: 'Jellyfin artwork' }] : []),
+    ...(hasArtwork ? [{ kind: 'artwork', label: 'Jellyfin or saved artwork' }] : []),
     ...iconKinds.map((kind) => ({ kind, label: `${kind} (template)` })),
     ...libraryNames.map((name) => ({ kind: `pixel:${name}`, label: `${name.replaceAll('-', ' ')} (pixelarticons)` })),
   ];
@@ -103,7 +103,7 @@ export function iconChoices(query = '', hasArtwork = false) {
 }
 
 export function iconLabel(kind) {
-  if (kind === 'artwork') return 'Jellyfin artwork';
+  if (kind === 'artwork') return 'Jellyfin or saved artwork';
   if (Object.hasOwn(shapes, kind)) return `${kind} (template)`;
   if (kind.startsWith('pixel:') && Object.hasOwn(pixelArtIcons, kind.slice(6))) {
     return `${kind.slice(6).replaceAll('-', ' ')} (pixelarticons)`;
@@ -188,7 +188,7 @@ export async function artworkToIcon(source) {
 
 export async function iconPng(title, kind, variant, artwork) {
   if (kind === 'artwork') {
-    if (!(artwork instanceof Blob) || artwork.type !== 'image/png') throw new Error('The Jellyfin artwork icon is missing.');
+    if (!(artwork instanceof Blob) || artwork.type !== 'image/png') throw new Error('The artwork icon is missing.');
     return artwork;
   }
   const canvas = document.createElement('canvas');

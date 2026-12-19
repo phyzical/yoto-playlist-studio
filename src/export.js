@@ -1,6 +1,6 @@
-import { zip, strToU8 } from 'fflate';
-import { iconPng } from './icons.js';
-import { safeName, trackName, validatePlaylist } from './playlist.js';
+import { zip, unzipSync, strFromU8, strToU8 } from 'fflate';
+import { iconLabel, iconPng } from './icons.js';
+import { LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
 
 export async function exportPlaylist(title, tracks) {
   validatePlaylist(title, tracks);
@@ -12,7 +12,12 @@ export async function exportPlaylist(title, tracks) {
     const icon = `icons/${name}.png`;
     files[audio] = [new Uint8Array(await track.audio.arrayBuffer()), { level: 0 }];
     files[icon] = new Uint8Array(await (await iconPng(track.title, track.kind, track.variant, track.artwork)).arrayBuffer());
-    manifest.tracks.push({ title: track.title, audio, icon, duration: track.duration });
+    const artwork = track.artwork && track.kind !== 'artwork' ? `artwork/${name}.png` : undefined;
+    if (artwork) files[artwork] = new Uint8Array(await track.artwork.arrayBuffer());
+    manifest.tracks.push({
+      title: track.title, audio, icon, duration: track.duration,
+      kind: track.kind, variant: track.variant, iconChosen: !!track.iconChosen, ...(artwork ? { artwork } : {}),
+    });
   }
   files['playlist.json'] = strToU8(JSON.stringify(manifest, null, 2));
   files['playlist.m3u'] = strToU8(`#EXTM3U\n${manifest.tracks.map((track) =>
@@ -26,6 +31,74 @@ export async function exportPlaylist(title, tracks) {
   const bytes = await new Promise((resolve, reject) => zip(files, { level: 1 }, (error, data) =>
     error ? reject(error) : resolve(data)));
   download(new Blob([bytes], { type: 'application/zip' }), `${safeName(title)}.zip`);
+}
+
+export async function importPlaylist(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const readFiles = (wanted, maxBytes) => {
+    let total = 0;
+    const seen = new Set();
+    return unzipSync(bytes, { filter(entry) {
+      if (!wanted.has(entry.name)) return false;
+      if (seen.has(entry.name)) throw new Error('The ZIP contains duplicate files.');
+      seen.add(entry.name);
+      total += entry.originalSize;
+      if (entry.originalSize > maxBytes || total > LIMITS.bytes + 20_000_000) {
+        throw new Error('The ZIP contains files that are too large.');
+      }
+      return true;
+    } });
+  };
+  let manifest;
+  try {
+    const files = readFiles(new Set(['playlist.json']), 1_000_000);
+    if (!files['playlist.json']) throw new Error('Missing playlist.json.');
+    manifest = JSON.parse(strFromU8(files['playlist.json']));
+  } catch (error) {
+    throw new Error('Could not read the Studio playlist manifest from this ZIP.', { cause: error });
+  }
+  if (!manifest || manifest.version !== 1 || typeof manifest.title !== 'string' ||
+      !Array.isArray(manifest.tracks) || !manifest.tracks.length || manifest.tracks.length > LIMITS.tracks) {
+    throw new Error('This ZIP has an invalid or unsupported Studio playlist manifest.');
+  }
+  const paths = new Set();
+  for (const track of manifest.tracks) {
+    if (!track || typeof track.title !== 'string' || typeof track.audio !== 'string' ||
+        typeof track.icon !== 'string' || (track.artwork !== undefined && typeof track.artwork !== 'string') ||
+        (track.kind !== undefined && typeof track.kind !== 'string') ||
+        (track.variant !== undefined && (!Number.isSafeInteger(track.variant) || track.variant < 0)) ||
+        (track.iconChosen !== undefined && typeof track.iconChosen !== 'boolean')) {
+      throw new Error('This ZIP has invalid track information.');
+    }
+    for (const path of [track.audio, track.icon, ...(track.artwork ? [track.artwork] : [])]) {
+      if (paths.has(path)) throw new Error('This ZIP references the same file more than once.');
+      paths.add(path);
+    }
+    if (track.kind !== undefined) iconLabel(track.kind);
+  }
+  const files = readFiles(paths, LIMITS.trackBytes);
+  const png = (path) => {
+    const data = files[path];
+    if (!data || data.length > 1_000_000 || data.length < 8 ||
+        ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => data[index] === byte)) {
+      throw new Error(`The ZIP contains a missing or invalid icon: ${path}`);
+    }
+    return new Blob([data], { type: 'image/png' });
+  };
+  const tracks = manifest.tracks.map((track) => {
+    const audio = files[track.audio];
+    if (!audio?.length) throw new Error(`The ZIP is missing audio for "${track.title}".`);
+    const icon = png(track.icon);
+    const kind = track.kind ?? 'artwork';
+    const artwork = track.artwork ? png(track.artwork) : kind === 'artwork' ? icon : undefined;
+    return {
+      title: track.title, audio: new Blob([audio], { type: 'audio/mpeg' }),
+      duration: track.duration, kind, variant: track.variant ?? 0,
+      iconChosen: track.iconChosen ?? true, ...(artwork ? { artwork } : {}),
+    };
+  });
+  validatePlaylist(manifest.title, tracks);
+  return { title: manifest.title, tracks };
 }
 
 export function download(blob, name) {

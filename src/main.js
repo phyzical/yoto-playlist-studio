@@ -1,7 +1,7 @@
 import './style.css';
 import { artworkToIcon, iconChoices, iconLabel, iconSvg, suggestIcon, titleFromFilename } from './icons.js';
 import { checkSource, prepareAudio } from './media.js';
-import { exportPlaylist } from './export.js';
+import { exportPlaylist, importPlaylist } from './export.js';
 import { LIMITS, orderFiles } from './playlist.js';
 import { accessToken, beginLogin, disconnect, finishLogin, isConnected, redirectUri, restoreSession } from './auth.js';
 import { readRuntimeClientId } from './runtime-config.js';
@@ -10,6 +10,7 @@ import { allSelectableJellyfinItems, connectJellyfin, isVisibleJellyfinItem, sav
 
 const tracks = [];
 let busy = false;
+let leavingPage = false;
 let published = false;
 let yotoPlaylists = null;
 let yotoPlaylistsLoading = false;
@@ -49,6 +50,7 @@ document.querySelector('#app').innerHTML = `
         <input id="playlist-title" maxlength="140" value="My little adventures" placeholder="Give this adventure a name" />
         <label class="dropzone" id="dropzone" for="files"><span class="upload-mark" aria-hidden="true">↑</span><strong>Drop your audio &amp; video here</strong><span>or <u>choose files</u> to start your mix</span><small>MP3, MP4, MOV, WebM, WAV &amp; more · processed on your device</small></label>
         <input id="files" class="file-input" type="file" multiple accept=".mp3,.mp4,.m4v,.mov,.webm,.mkv,.avi,.m4a,.m4b,.aac,.wav,.ogg,.flac" />
+        <div class="restore-project"><label for="project-zip" class="text-button">Restore a playlist ZIP</label><input id="project-zip" type="file" accept=".zip,application/zip" /><small>Continue editing a ZIP downloaded from this studio.</small></div>
         <details class="jellyfin">
           <summary>Or add audio &amp; video from Jellyfin <span id="jellyfin-connection" class="connection">Not connected</span></summary>
           <fieldset id="jellyfin-controls">
@@ -99,7 +101,7 @@ document.querySelector('#app').innerHTML = `
               <div class="developer-app-content"><p>Register this exact callback URL and its origin in your <a href="https://yoto.dev/authentication/browser-auth/" target="_blank" rel="noreferrer">Yoto developer app</a>:</p><code id="callback"></code>
               <label class="input-label" for="client-id">Public client ID (not a secret)</label><input id="client-id" autocomplete="off" placeholder="Your Yoto client ID" /></div>
             </details>
-            <p class="small">Connect before adding files. Sign-in redirects to Yoto and clears the local playlist. Sessions last until expiry or this tab closes.</p>
+            <p class="small">Sign-in redirects to Yoto and clears the local playlist. Download a ZIP first and restore it after signing in. Sessions last until expiry or this tab closes.</p>
             <button id="connect" class="button secondary">Sign in with Yoto ↗</button><button id="disconnect" class="text-button" hidden>Disconnect</button></div>
           </details>
           <section id="existing-playlists" class="existing-playlists" aria-labelledby="existing-playlists-title" hidden>
@@ -135,6 +137,15 @@ document.querySelector('#app').innerHTML = `
       <p id="loading-count"></p>
     </div>
     <p class="loading-note">Progress is approximate; the count shows completed tracks. Keep this tab open while we work.</p>
+  </dialog>
+  <dialog id="leave-confirm" class="leave-confirm" aria-labelledby="leave-title">
+    <h2 id="leave-title">Save your playlist first?</h2>
+    <p id="leave-message">Signing in leaves this page and clears your playlist. Download a ZIP to restore it after signing in.</p>
+    <form method="dialog">
+      <button class="button primary" value="save">Download ZIP</button>
+      <button id="leave-continue" class="button secondary" value="continue">Continue without saving</button>
+      <button class="text-button" value="cancel">Cancel</button>
+    </form>
   </dialog>
 `;
 
@@ -205,7 +216,7 @@ function updateControls() {
   $('#publish').firstChild.textContent = published ? 'Playlist created ' : 'Create Yoto playlist ';
   $('#existing-playlists').hidden = !isConnected();
   $('#refresh-playlists').disabled = busy || yotoPlaylistsLoading;
-  for (const selector of ['#connect', '#disconnect', '#playlist-title', '#client-id', '#files', '#consent']) {
+  for (const selector of ['#connect', '#disconnect', '#playlist-title', '#client-id', '#files', '#project-zip', '#consent']) {
     $(selector).disabled = busy;
   }
   $('#jellyfin-controls').disabled = busy;
@@ -510,6 +521,39 @@ $('#files').addEventListener('change', (event) => {
   event.target.value = '';
   void addFiles(files).catch(report);
 });
+$('#project-zip').addEventListener('change', (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file || busy) return;
+  if (tracks.length && !window.confirm('Restoring this ZIP will replace your current playlist. Continue?')) return;
+  void run(async () => {
+    status('Restoring your playlist ZIP...');
+    const restored = await importPlaylist(file);
+    const restoredTracks = [];
+    try {
+      for (const track of restored.tracks) {
+        const restoredTrack = { ...track, id: crypto.randomUUID() };
+        restoredTracks.push(restoredTrack);
+        restoredTrack.url = URL.createObjectURL(track.audio);
+        if (track.artwork) restoredTrack.artworkUrl = URL.createObjectURL(track.artwork);
+      }
+    } catch (error) {
+      for (const track of restoredTracks) {
+        if (track.url) URL.revokeObjectURL(track.url);
+        if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
+      }
+      throw error;
+    }
+    for (const track of tracks) {
+      if (track.url) URL.revokeObjectURL(track.url);
+      if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
+    }
+    tracks.splice(0, tracks.length, ...restoredTracks);
+    $('#playlist-title').value = restored.title;
+    invalidatePublished();
+    status('Playlist restored. Review it or continue editing.');
+  });
+});
 for (const name of ['dragenter', 'dragover']) $('#dropzone').addEventListener(name, (event) => {
   event.preventDefault();
   if (!busy) $('#dropzone').classList.add('dragging');
@@ -587,9 +631,44 @@ $('#export').addEventListener('click', () => void run(async () => {
   await exportPlaylist($('#playlist-title').value, tracks);
   status('ZIP downloaded. Extract it and follow UPLOAD-INSTRUCTIONS.txt for manual Yoto upload.');
 }));
+async function confirmLeave(action) {
+  if (tracks.length) {
+    const dialog = $('#leave-confirm');
+    $('#leave-message').textContent = `${action} clears your playlist. Download a ZIP to restore it afterwards.`;
+    $('#leave-continue').textContent = 'Continue without saving';
+    let choice;
+    do {
+      choice = await new Promise((resolve) => {
+        dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
+        dialog.returnValue = 'cancel';
+        dialog.showModal();
+      });
+      if (choice !== 'save') break;
+      status('Packing your playlist...');
+      await exportPlaylist($('#playlist-title').value, tracks);
+      $('#leave-message').textContent = 'ZIP download started. Once it is saved, continue and restore it afterwards.';
+      $('#leave-continue').textContent = 'Continue';
+      status('ZIP download started. Continue when it is saved.');
+    } while (choice === 'save');
+    if (choice !== 'continue') return false;
+  }
+  return true;
+}
+$('.brand').addEventListener('click', (event) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !tracks.length) return;
+  event.preventDefault();
+  void run(async () => {
+    if (!await confirmLeave('Leaving this page')) return;
+    leavingPage = true;
+    try { location.assign($('.brand').href); }
+    catch (error) { leavingPage = false; throw error; }
+  });
+});
 $('#connect').addEventListener('click', () => void run(async () => {
-  if (tracks.length && !window.confirm('Signing in redirects to Yoto and clears this playlist. Download a ZIP first if you need to keep it. Continue?')) return;
-  await beginLogin($('#client-id').value);
+  if (!await confirmLeave('Signing in')) return;
+  leavingPage = true;
+  try { await beginLogin($('#client-id').value); }
+  catch (error) { leavingPage = false; throw error; }
 }));
 $('#disconnect').addEventListener('click', () => {
   disconnect();
@@ -615,8 +694,9 @@ $('#publish').addEventListener('click', () => void run(async () => {
   try { await loadYotoPlaylists(); } catch (error) { report(error); }
 }));
 window.addEventListener('beforeunload', (event) => {
-  if (tracks.length) { event.preventDefault(); event.returnValue = ''; }
+  if (tracks.length && !leavingPage) { event.preventDefault(); event.returnValue = ''; }
 });
+window.addEventListener('pageshow', () => { leavingPage = false; });
 
 try {
   restoreSession();
