@@ -18,7 +18,7 @@ export async function beginLogin(clientId) {
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   sessionStorage.setItem(PENDING, JSON.stringify({ verifier, state, clientId: clientId.trim(), created: Date.now() }));
   const params = new URLSearchParams({
-    audience: 'https://api.yotoplay.com', scope: 'user:content:manage',
+    audience: 'https://api.yotoplay.com', scope: 'user:content:manage user:content:view',
     response_type: 'code', client_id: clientId.trim(),
     code_challenge: challenge, code_challenge_method: 'S256',
     redirect_uri: redirectUri(), state,
