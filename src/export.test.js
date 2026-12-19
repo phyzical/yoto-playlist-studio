@@ -1,12 +1,22 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 vi.mock('./icons.js', () => ({
   iconPng: vi.fn(async (title, kind, variant, artwork) => artwork || new Blob(['png'])),
   iconLabel: (kind) => { if (!['star', 'artwork'].includes(kind)) throw new Error('Unknown icon style.'); },
 }));
+vi.mock('./media.js', () => ({ audioDuration: vi.fn() }));
 import { iconPng } from './icons.js';
+import { audioDuration } from './media.js';
 import { exportPlaylist, importPlaylist } from './export.js';
 
+beforeEach(() => {
+  vi.mocked(audioDuration).mockReset().mockResolvedValue(2);
+  vi.stubGlobal('Image', class {
+    naturalWidth = 16;
+    naturalHeight = 16;
+    async decode() {}
+  });
+});
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it('exports an ordered archive with matching audio/icon paths and explicit manual-upload instructions', async () => {
@@ -42,6 +52,7 @@ it('exports an ordered archive with matching audio/icon paths and explicit manua
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
 
 it('round trips editable icon settings and saved artwork', async () => {
+  vi.mocked(audioDuration).mockResolvedValue(12);
   let archive;
   vi.stubGlobal('document', { createElement: () => ({ click() {} }) });
   vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { archive = blob; return 'blob:archive'; });
@@ -72,8 +83,48 @@ it('rejects invalid archives and incomplete or invalid tracks', async () => {
   const archive = (files) => new Blob([zipSync({ 'playlist.json': strToU8(JSON.stringify(manifest)), ...files })]);
   await expect(importPlaylist(archive({ i: png }))).rejects.toThrow('missing audio');
   await expect(importPlaylist(archive({ a: strToU8('audio'), i: strToU8('bad') }))).rejects.toThrow('invalid icon');
-  manifest.tracks[0].duration = 0;
-  await expect(importPlaylist(archive({ a: strToU8('audio'), i: png }))).rejects.toThrow('Prepare');
   manifest.version = 2;
   await expect(importPlaylist(archive({}))).rejects.toThrow('unsupported');
+});
+
+it('rejects icons that cannot be decoded or are not 16×16', async () => {
+  const manifest = { version: 1, title: 'Mix', tracks: [{ title: 'Track', audio: 'a', icon: 'i', duration: 2 }] };
+  const archive = new Blob([zipSync({ 'playlist.json': strToU8(JSON.stringify(manifest)), a: strToU8('audio'), i: png })]);
+  vi.stubGlobal('Image', class { async decode() { throw new Error('Bad PNG'); } });
+  await expect(importPlaylist(archive)).rejects.toThrow('invalid icon');
+  vi.stubGlobal('Image', class {
+    naturalWidth = 32;
+    naturalHeight = 16;
+    async decode() {}
+  });
+  await expect(importPlaylist(archive)).rejects.toThrow('invalid icon');
+});
+
+it('rejects corrupt audio even when the manifest contains a valid duration', async () => {
+  const manifest = { version: 1, title: 'Mix', tracks: [{ title: 'Broken', audio: 'a', icon: 'i', duration: 2 }] };
+  const archive = new Blob([zipSync({ 'playlist.json': strToU8(JSON.stringify(manifest)), a: strToU8('corrupt'), i: png })]);
+  vi.mocked(audioDuration).mockRejectedValue(new Error('The audio file is corrupt or unsupported by this browser.'));
+  await expect(importPlaylist(archive)).rejects.toThrow('Could not read the audio for "Broken"');
+});
+
+it('uses audio metadata rather than manifest durations and enforces duration limits', async () => {
+  const manifest = { version: 1, title: 'Mix', tracks: [{ title: 'Track', audio: 'a', icon: 'i', duration: 2 }] };
+  const archive = new Blob([zipSync({ 'playlist.json': strToU8(JSON.stringify(manifest)), a: strToU8('audio'), i: png })]);
+  vi.mocked(audioDuration).mockResolvedValue(42);
+  expect((await importPlaylist(archive)).tracks[0].duration).toBe(42);
+  vi.mocked(audioDuration).mockResolvedValue(3601);
+  await expect(importPlaylist(archive)).rejects.toThrow('60 minute track limit');
+});
+
+it('enforces the total duration limit using audio metadata', async () => {
+  const tracks = Array.from({ length: 6 }, (_, index) => ({
+    title: `Track ${index}`, audio: `a${index}`, icon: `i${index}`, duration: 1,
+  }));
+  const files = { 'playlist.json': strToU8(JSON.stringify({ version: 1, title: 'Mix', tracks })) };
+  for (const track of tracks) {
+    files[track.audio] = strToU8('audio');
+    files[track.icon] = png;
+  }
+  vi.mocked(audioDuration).mockResolvedValue(3001);
+  await expect(importPlaylist(new Blob([zipSync(files)]))).rejects.toThrow('5 hour limit');
 });

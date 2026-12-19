@@ -1,5 +1,6 @@
 import { zip, unzipSync, strFromU8, strToU8 } from 'fflate';
 import { iconLabel, iconPng } from './icons.js';
+import { audioDuration } from './media.js';
 import { LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
 
 export async function exportPlaylist(title, tracks) {
@@ -99,18 +100,25 @@ export async function importPlaylist(file) {
     }
     return blob;
   };
-  const tracks = await Promise.all(manifest.tracks.map(async (track) => {
-    const audio = files[track.audio];
-    if (!audio?.length) throw new Error(`The ZIP is missing audio for "${track.title}".`);
+  const tracks = [];
+  for (const track of manifest.tracks) {
+    const audioBytes = files[track.audio];
+    if (!audioBytes?.length) throw new Error(`The ZIP is missing audio for "${track.title}".`);
     const icon = await png(track.icon);
     const kind = track.kind ?? 'artwork';
     const artwork = track.artwork ? await png(track.artwork) : kind === 'artwork' ? icon : undefined;
-    return {
-      title: track.title, audio: new Blob([audio], { type: 'audio/mpeg' }),
-      duration: track.duration, kind, variant: track.variant ?? 0,
+    const audio = new Blob([audioBytes], { type: 'audio/mpeg' });
+    let duration;
+    try {
+      duration = await audioDuration(audio);
+    } catch (error) {
+      throw new Error(`Could not read the audio for "${track.title}": ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    tracks.push({
+      title: track.title, audio, duration, kind, variant: track.variant ?? 0,
       iconChosen: track.iconChosen ?? true, ...(artwork ? { artwork } : {}),
-    };
-  }));
+    });
+  }
   validatePlaylist(manifest.title, tracks);
   return { title: manifest.title, tracks };
 }
