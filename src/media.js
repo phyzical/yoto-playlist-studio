@@ -26,7 +26,7 @@ async function getEngine() {
   return engine;
 }
 
-function audioDuration(blob) {
+export function audioDuration(blob) {
   return new Promise((resolve, reject) => {
     const audio = new Audio();
     const url = URL.createObjectURL(blob);

@@ -268,6 +268,33 @@ input:not([type=checkbox],[type=file]) {
 input:disabled {
   opacity: .7
 }
+.playlist-cover {
+  margin-top: 18px
+}
+.playlist-cover-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px
+}
+.playlist-cover-content img {
+  width: 72px;
+  height: 100px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #f0f0e5
+}
+.playlist-cover-content>div {
+  min-width: 0
+}
+.playlist-cover-content input {
+  max-width: 100%;
+  font-size: 12px
+}
+.playlist-cover-content p {
+  margin: 5px 0;
+  color: #718168;
+  font-size: 11px
+}
 .dropzone {
   border: 1.5px dashed #c9cdbb;
   border-radius: 10px;
@@ -321,6 +348,36 @@ input:disabled {
 .editor:has(.file-input:focus-visible) .dropzone {
   outline: 3px solid #e89c46;
   outline-offset: 4px
+}
+.restore-project {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px
+}
+.restore-project input {
+  max-width: 100%;
+  font-size: 11px
+}
+.restore-project small {
+  width: 100%;
+  color: #526457
+}
+.leave-confirm {
+  max-width: 420px;
+  border: 0;
+  border-radius: 12px;
+  padding: 24px;
+  color: #3f5b4a
+}
+.leave-confirm::backdrop {
+  background: #23384699
+}
+.leave-confirm form {
+  display: grid;
+  gap: 10px
 }
 .jellyfin {
   margin-top: 16px;
@@ -531,6 +588,22 @@ summary::marker {
   color: #77836f;
   padding-bottom: 18px
 }
+.developer-app-settings {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #e1e4d7;
+  border-radius: 8px;
+  background: #f8f8ef
+}
+.developer-app-settings summary {
+  margin-bottom: 0
+}
+.developer-app-settings[open] summary {
+  margin-bottom: 12px
+}
+.developer-app-content p:first-child {
+  margin-top: 0
+}
 .account-content code {
   display: block;
   overflow-wrap: anywhere;
@@ -543,6 +616,40 @@ summary::marker {
 }
 .account-content .small {
   font-size: 10px
+}
+.existing-playlists {
+  border-top: 1px solid #e6e7dc;
+  margin: 0 0 18px;
+  padding-top: 15px
+}
+.existing-playlists-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px
+}
+.existing-playlists h3 {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0
+}
+#yoto-playlists-status {
+  color: #899280;
+  font-size: 10px;
+  margin: 7px 0
+}
+#yoto-playlists {
+  list-style: none;
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 0
+}
+#yoto-playlists li {
+  border-top: 1px solid #ecece3;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  padding: 8px 0
 }
 .consent {
   font-size: 10px;
@@ -611,6 +718,23 @@ summary::marker {
   padding: 16px;
   overflow-wrap: anywhere
 }
+.error-top {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  width: min(1152px,calc(100% - 40px));
+  transform: translateX(-50%);
+  z-index: 20;
+  margin: 0;
+  box-shadow: 0 4px 16px #293d3940
+}
+.error.shake {
+  animation: error-shake .4s ease-in-out
+}
+@keyframes error-shake {
+  20%,60% { translate: -6px 0 }
+  40%,80% { translate: 6px 0 }
+}
 .loading {
   width: min(420px,calc(100% - 40px));
   border: 1px solid #e1e4d7;
@@ -654,7 +778,7 @@ summary::marker {
   to { transform: rotate(360deg) }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading-spinner { animation: none }
+  .loading-spinner,.error.shake { animation: none }
 }
 footer {
   max-width: 1192px;
@@ -690,7 +814,8 @@ footer {
   flex-shrink: 0;
   margin-top: 3px
 }
-.pixel-preview svg {
+.pixel-preview svg,
+.pixel-preview img {
   width: 100%;
   height: 100%;
   image-rendering: pixelated
@@ -719,14 +844,80 @@ footer {
   gap: 10px;
   margin-top: 6px
 }
-.icon-options select {
+.icon-picker-button {
   border: 1px solid #e1e4d7;
   border-radius: 5px;
   background: #f8f8ef;
   color: #718168;
   font-size: 10px;
   padding: 3px 5px;
-  max-width: 110px
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+.icon-picker {
+  width: min(720px, 94vw);
+  max-height: 85vh;
+  border: 0;
+  border-radius: 14px;
+  padding: 22px;
+  background: #fffef9;
+  color: #293d39
+}
+.icon-picker::backdrop {
+  background: rgba(26,42,37,.55)
+}
+.icon-picker-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px
+}
+.icon-picker-heading h2 {
+  margin: 0 0 12px
+}
+.icon-picker input {
+  width: 100%
+}
+.icon-picker p {
+  margin: 10px 0;
+  font-size: 12px;
+  color: #718168
+}
+.icon-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px
+}
+.icon-choice {
+  min-width: 0;
+  border: 1px solid #e1e4d7;
+  border-radius: 8px;
+  background: #f8f8ef;
+  color: #526457;
+  padding: 8px 4px;
+  font-size: 10px;
+  overflow-wrap: anywhere
+}
+.icon-choice[aria-pressed="true"] {
+  border-color: #708971;
+  background: #e8f0e2
+}
+.icon-choice-preview {
+  display: block;
+  width: 40px;
+  height: 40px;
+  padding: 4px;
+  margin: 0 auto 4px;
+  border-radius: 6px;
+  background: #2b3c37
+}
+.icon-choice-preview svg,
+.icon-choice-preview img {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated
 }
 .text-button {
   background: transparent;
@@ -888,6 +1079,157 @@ footer {
   }
   .track-info>input {
     font-size: 12px!important
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    color: #e4e9df;
+    background: #171d19
+  }
+  .topbar {
+    border-color: #354139
+  }
+  .brand-tag {
+    border-color: #536057
+  }
+  .local-badge,
+  .eyebrow,
+  .intro-tags,
+  .jellyfin p,
+  .account-content,
+  .privacy-note,
+  .tips,
+  .status {
+    color: #a4b2a2
+  }
+  .intro p,
+  .finish-panel>p,
+  .playlist-cover-content p,
+  .restore-project small,
+  .dropzone,
+  .dropzone small,
+  .connection,
+  .empty-state strong,
+  .empty-state p,
+  .editor-footer,
+  .stats span,
+  .button-note,
+  .divider,
+  #yoto-playlists-status,
+  .consent,
+  footer,
+  .track-position,
+  .track-info>span,
+  .text-button {
+    color: #9ca99c
+  }
+  .dropzone u {
+    color: #a6d0ad
+  }
+  .track-info .track-error {
+    color: #f0a489
+  }
+  h1 em,
+  .little-star {
+    color: #e2a36d
+  }
+  .orbit {
+    border-color: #3a463d
+  }
+  .panel,
+  .icon-picker,
+  .loading {
+    background: #222a25;
+    border-color: #39463d;
+    color: #e4e9df
+  }
+  input:not([type=checkbox],[type=file]),
+  .dropzone,
+  .jellyfin,
+  .developer-app-settings,
+  .icon-picker,
+  .icon-choice {
+    background: #1c241f;
+    border-color: #3b493f;
+    color: #e4e9df
+  }
+  input:not([type=checkbox],[type=file])::placeholder {
+    color: #849286
+  }
+  .playlist-cover-content img {
+    background: #303a32
+  }
+  .dropzone strong,
+  .jellyfin-folder,
+  .jellyfin-item,
+  .icon-choice,
+  .icon-picker-button {
+    color: #d3ddd1
+  }
+  .dropzone.dragging,
+  .icon-choice[aria-pressed="true"] {
+    background: #344536;
+    border-color: #759578
+  }
+  .jellyfin-folder,
+  .jellyfin-item,
+  .list-heading,
+  .editor-footer,
+  .existing-playlists,
+  #yoto-playlists li,
+  .track,
+  .status {
+    border-color: #354139
+  }
+  .pill,
+  .secondary,
+  .track-actions button {
+    background: #303a32;
+    border-color: #465448;
+    color: #d3ddd1
+  }
+  .primary {
+    background: #6b947a;
+    color: #101a13
+  }
+  .account-content code {
+    background: #303a32;
+    color: #c1d4c2
+  }
+  .library-link {
+    color: #a6d0ad
+  }
+  .consent input {
+    accent-color: #8db59a
+  }
+  .error {
+    background: #3b2923;
+    border-color: #754a3b;
+    color: #ffc2a8
+  }
+  .loading progress {
+    accent-color: #8db59a
+  }
+  .loading-spinner {
+    border-color: #39463d;
+    border-top-color: #8db59a
+  }
+  .leave-confirm {
+    background: #222a25;
+    color: #e4e9df
+  }
+  .icon-picker p,
+  .loading p,
+  .loading .loading-note {
+    color: #a4b2a2
+  }
+  .icon-picker-button {
+    background: #303a32;
+    border-color: #465448
+  }
+  .button:not(.primary):not(.secondary) {
+    color: #d3ddd1
   }
 }
 @media(prefers-reduced-motion:reduce) {

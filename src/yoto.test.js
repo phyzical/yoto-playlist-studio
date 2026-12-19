@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./auth.js', () => ({ accessToken: vi.fn(() => 'token') }));
-vi.mock('./icons.js', () => ({ iconPng: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
-import { publishPlaylist, uploadAudio } from './yoto.js';
+vi.mock('./icons.js', () => ({ iconPng: vi.fn(async (title, kind, variant, artwork) => artwork || new Blob(['png'], { type: 'image/png' })) }));
+import { listMyPlaylists, publishPlaylist, uploadAudio } from './yoto.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const transcode = { transcodedSha256: 'hash', transcodedInfo: { duration: 30, fileSize: 500, channels: 2, format: 'mp3' } };
@@ -9,6 +9,24 @@ beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Yoto publishing protocol', () => {
+  it('lists the signed-in user’s MYO playlists', async () => {
+    fetch.mockResolvedValueOnce(json({ cards: [{ cardId: 'abc12', title: 'Bedtime stories' }] }));
+
+    await expect(listMyPlaylists()).resolves.toEqual([{ cardId: 'abc12', title: 'Bedtime stories' }]);
+    expect(fetch).toHaveBeenCalledWith('https://api.yotoplay.com/content/mine', expect.objectContaining({
+      headers: { Accept: 'application/json', Authorization: 'Bearer token' },
+    }));
+  });
+  it('rejects an invalid MYO playlist listing', async () => {
+    fetch.mockResolvedValueOnce(json({ cards: [{ title: 'No ID' }] }));
+
+    await expect(listMyPlaylists()).rejects.toThrow('invalid playlist listing');
+  });
+  it('includes Yoto error details in failed API requests', async () => {
+    fetch.mockResolvedValueOnce(new Response('{"message":"title is too long"}', { status: 400 }));
+
+    await expect(listMyPlaylists()).rejects.toThrow('Response: {"message":"title is too long"}');
+  });
   it('uploads audio to signed storage without leaking the bearer token, then creates the card', async () => {
     fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
       .mockResolvedValueOnce(new Response(null))
@@ -16,8 +34,9 @@ describe('Yoto publishing protocol', () => {
       .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
       .mockResolvedValueOnce(json({ cardId: 'card' }));
     const progress = vi.fn();
+    const artwork = new Blob(['artwork'], { type: 'image/png' });
     await expect(publishPlaylist('Mix', [{
-      title: 'Rocket', audio: new Blob(['mp3']), duration: 30, kind: 'rocket', variant: 0,
+      title: 'Rocket', audio: new Blob(['mp3']), duration: 30, kind: 'artwork', variant: 0, artwork,
     }], progress)).resolves.toEqual({ cardId: 'card' });
     expect(progress.mock.calls).toEqual([
       ['Uploading 1/1: Rocket', 0],
@@ -27,11 +46,36 @@ describe('Yoto publishing protocol', () => {
     expect(fetch.mock.calls[1][0]).toBe('https://storage.example/file');
     expect(fetch.mock.calls[1][1].headers).toEqual({ 'Content-Type': 'audio/mpeg' });
     const iconCall = fetch.mock.calls[3];
-    expect(iconCall[1].body).toBeInstanceOf(FormData);
-    expect(iconCall[1].headers['Content-Type']).toBeUndefined();
+    expect(iconCall[1].body).toBe(artwork);
+    expect(iconCall[1].headers['Content-Type']).toBe('image/png');
     const create = fetch.mock.calls[4];
     expect(create[0]).toBe('https://api.yotoplay.com/content');
     expect(JSON.parse(create[1].body).content.chapters[0].tracks[0].trackUrl).toBe('yoto:#hash');
+    expect(JSON.parse(create[1].body).metadata).not.toHaveProperty('cover');
+  });
+  it('uploads the optional cover and attaches its media URL to the playlist', async () => {
+    const cover = new Blob(['cover'], { type: 'image/jpeg' });
+    fetch.mockResolvedValueOnce(json({ coverImage: { mediaUrl: 'https://media.example/cover' } }))
+      .mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(json({ transcode }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
+      .mockResolvedValueOnce(json({ cardId: 'card' }));
+    const progress = vi.fn();
+    await publishPlaylist('Mix', [{ title: 'Track', audio: new Blob(['mp3']), duration: 30, kind: 'star', variant: 0 }], progress, cover);
+
+    expect(fetch.mock.calls[0][0]).toBe('https://api.yotoplay.com/media/coverImage/user/me/upload?autoconvert=true&coverType=default');
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token', 'Content-Type': 'image/jpeg' }, body: cover });
+    const content = JSON.parse(fetch.mock.calls[5][1].body);
+    expect(content.metadata.cover).toEqual({ imageL: 'https://media.example/cover' });
+    expect(content.metadata.media.duration).toBe(30);
+    expect(progress.mock.calls[0]).toEqual(['Uploading playlist cover...', 0]);
+  });
+  it('stops before uploading tracks if Yoto returns an invalid cover URL', async () => {
+    fetch.mockResolvedValueOnce(json({ coverImage: { mediaUrl: 'http://insecure.example/cover' } }));
+    const track = { title: 'Track', audio: new Blob(['mp3']), duration: 30, kind: 'star', variant: 0 };
+    await expect(publishPlaylist('Mix', [track], vi.fn(), new Blob(['cover'], { type: 'image/png' }))).rejects.toThrow('valid cover image URL');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('waits for pending processing and reports authorization errors without creating a playlist', async () => {
     vi.useFakeTimers();

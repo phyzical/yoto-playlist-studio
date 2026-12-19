@@ -71,6 +71,41 @@ describe('Jellyfin import', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  it('fetches item artwork with authentication and falls back to album artwork on 404', async () => {
+    fetch.mockResolvedValueOnce(login()).mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response('album image', { headers: { 'Content-Type': 'image/jpeg' } }));
+    const client = await connectJellyfin('https://example.test/jellyfin', 'alice', 'pw');
+    const image = await client.artwork({
+      Id: 'track', ImageTags: { Primary: 'track-tag' },
+      AlbumId: 'album', AlbumPrimaryImageTag: 'album-tag',
+      SeriesId: 'series', SeriesPrimaryImageTag: 'series-tag',
+    });
+    expect(await image.text()).toBe('album image');
+    const first = new URL(fetch.mock.calls[1][0]);
+    expect(first.pathname).toBe('/jellyfin/Items/track/Images/Primary');
+    expect(first.searchParams.get('tag')).toBe('track-tag');
+    expect(first.searchParams.get('maxWidth')).toBe('512');
+    expect(fetch.mock.calls[1][1].headers.Authorization).toContain('Token="secret-token"');
+    expect(new URL(fetch.mock.calls[2][0]).pathname).toBe('/jellyfin/Items/album/Images/Primary');
+  });
+
+  it('uses series artwork when an episode has no image', async () => {
+    fetch.mockResolvedValueOnce(login()).mockResolvedValueOnce(new Response('series image'));
+    const client = await connectJellyfin('https://example.test', 'alice', 'pw');
+    const image = await client.artwork({ Id: 'episode', SeriesId: 'show', SeriesPrimaryImageTag: 'show-tag' });
+    expect(await image.text()).toBe('series image');
+    expect(new URL(fetch.mock.calls[1][0]).pathname).toBe('/Items/show/Images/Primary');
+  });
+
+  it('returns no artwork when absent but reports server failures', async () => {
+    fetch.mockResolvedValueOnce(login()).mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const client = await connectJellyfin('https://example.test', 'alice', 'pw');
+    await expect(client.artwork({ Id: 'no-image' })).resolves.toBeNull();
+    await expect(client.artwork({ Id: 'missing', ImageTags: { Primary: 'tag' } })).resolves.toBeNull();
+    await expect(client.artwork({ Id: 'denied', ImageTags: { Primary: 'tag' } })).rejects.toThrow('(403)');
+  });
+
   it('distinguishes a library authorization failure from a failed login', async () => {
     fetch.mockResolvedValueOnce(login()).mockResolvedValueOnce(json({}, 401));
     const client = await connectJellyfin('https://example.test', 'alice', 'pw');

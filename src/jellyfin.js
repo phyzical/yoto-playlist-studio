@@ -55,7 +55,7 @@ export async function connectJellyfin(server, username, password) {
   const base = url.href.replace(/\/+$/, '');
   const authorization = `MediaBrowser Client="Yoto Playlist Studio", Device="Browser", DeviceId="${crypto.randomUUID()}", Version="1.0"`;
 
-  async function request(path, options = {}, token) {
+  async function request(path, options = {}, token, allowNotFound = false) {
     let response;
     try {
       response = await fetch(`${base}${path}`, {
@@ -67,7 +67,7 @@ export async function connectJellyfin(server, username, password) {
     } catch (error) {
       throw new Error('Could not reach Jellyfin. Check the URL, HTTPS, browser network permissions and CORS.', { cause: error });
     }
-    if (!response.ok) {
+    if (!response.ok && !(allowNotFound && response.status === 404)) {
       if (!token) throw new Error(`Jellyfin sign-in failed (${response.status}). Check your username, password and account access.`);
       throw new Error(`Jellyfin library request failed (${response.status}). Check your account permissions and that any reverse proxy forwards the Authorization header.`);
     }
@@ -105,6 +105,22 @@ export async function connectJellyfin(server, username, password) {
       const name = jellyfinFilename(item);
       const response = await request(`/Items/${encodeURIComponent(item.Id)}/Download`, {}, token);
       return new File([await response.blob()], name);
+    },
+    async artwork(item) {
+      const candidates = [
+        [item.Id, 'Primary', item.ImageTags?.Primary],
+        [item.Id, 'Thumb', item.ImageTags?.Thumb],
+        [item.AlbumId, 'Primary', item.AlbumPrimaryImageTag],
+        [item.ParentPrimaryImageItemId, 'Primary', item.ParentPrimaryImageTag],
+        [item.SeriesId, 'Primary', item.SeriesPrimaryImageTag],
+      ];
+      for (const [id, type, tag] of candidates) {
+        if (typeof id !== 'string' || !id || typeof tag !== 'string' || !tag) continue;
+        const params = new URLSearchParams({ tag, maxWidth: '512', maxHeight: '512' });
+        const response = await request(`/Items/${encodeURIComponent(id)}/Images/${type}?${params}`, {}, token, true);
+        if (response.status !== 404) return response.blob();
+      }
+      return null;
     },
   };
 }
