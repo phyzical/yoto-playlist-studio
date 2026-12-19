@@ -121,6 +121,10 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 
 [Browser authentication](https://yoto.dev/authentication/browser-auth/) · [Scopes](https://yoto.dev/authentication/scopes/) · [Audio uploads and content creation](https://yoto.dev/myo/uploading-to-cards/) · [Custom icons](https://yoto.dev/icons/uploading-icons/) · [Playlist structure](https://yoto.dev/myo/how-playlists-work/)
 
+## Support
+
+If you find Yoto Playlist Studio useful, you can [buy me a coffee](https://www.buymeacoffee.com/phyzical).
+
 ## Next steps
 
 - Persistent local projects.

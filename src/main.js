@@ -139,7 +139,7 @@ document.querySelector('#app').innerHTML = `
     <div id="status" class="status" role="status" aria-live="polite">Ready for your first track. Files are held in memory; keep this tab open.</div>
     <div id="error" class="error" aria-hidden="true" hidden></div>
   </main>
-  <footer><span>Made for little listeners &amp; the people who make their playlists.</span><span>Independent project. Not affiliated with Yoto.</span></footer>
+  <footer><span>Made for little listeners &amp; the people who make their playlists.</span><span>Independent project. Not affiliated with Yoto.</span><a class="support-link" href="https://www.buymeacoffee.com/phyzical" target="_blank" rel="noreferrer"><span aria-hidden="true">🍺</span> Buy me a beer ↗</a></footer>
   <div class="mobile-save">
     <button id="mobile-publish" class="button primary" type="button" aria-describedby="mobile-save-hint" disabled>Save Yoto playlist <span aria-hidden="true">↗</span></button>
     <div class="mobile-save-details"><span id="mobile-save-hint"></span><a href="#finish-heading">Save options</a></div>
