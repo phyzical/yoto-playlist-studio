@@ -41,8 +41,8 @@ document.querySelector('#app').innerHTML = `
     <div id="error-top" class="error error-top" role="alert" hidden></div>
     <section class="intro">
       <div class="eyebrow">LITTLE FILES. BIG ADVENTURES.</div>
-      <h1>Make their next<br><em>favourite playlist.</em></h1>
-      <p>From videos and songs to a pocketful of stories.<br>Mix a playlist, add a little pixel magic, and send it to Yoto.</p>
+      <h1>Make their next<br><em>Yoto playlist.</em></h1>
+      <p>Turn songs, stories and videos into a little adventure.<br>Publish straight to Yoto, or download a playlist ZIP for other players.</p>
       <div class="intro-tags"><span>01 &nbsp; Bring your files</span><span>02 &nbsp; Make it yours</span><span>03 &nbsp; Press play</span></div>
       <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><span class="little-star">✦</span><div class="player"><div class="knobs"><i></i><i></i></div><div class="player-face">${iconSvg('rocket', 'rocket', 0)}</div><div class="speaker">••••••<br>••••••<br>••••••</div></div><div class="art-label">a little imagination, on repeat.</div></div>
     </section>
@@ -102,10 +102,10 @@ document.querySelector('#app').innerHTML = `
       <aside>
         <section class="panel finish-panel" aria-labelledby="finish-heading">
           <div class="eyebrow">READY WHEN YOU ARE</div><h2 id="finish-heading">From here to their ears.</h2>
-          <p>Download your mix, or connect your account to create a playlist in your Yoto library.</p>
+          <p>Made for Yoto: publish straight to your library, or download a ZIP with an M3U playlist for other audio players.</p>
           <div class="stats"><div><strong id="ready-count">0</strong><span>tracks ready</span></div><div><strong id="size">0 MB</strong><span>of 500 MB</span></div></div>
           <button id="export" class="button primary" disabled>Download playlist ZIP <span aria-hidden="true">↓</span></button>
-          <span class="button-note">MP3 files + matching PNG icons + optional cover + playlist manifest</span>
+          <span class="button-note">MP3 files + matching PNG icons + optional cover + M3U playlist</span>
           <div class="divider"><span>OR SEND IT STRAIGHT TO YOTO</span></div>
           <details id="account"><summary>Connect your Yoto account <span id="connection" class="connection">Not connected</span></summary>
             <div class="account-content">
