@@ -3,29 +3,50 @@ import { iconLabel, iconPng } from './icons.js';
 import { audioDuration } from './media.js';
 import { LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
 
+const BACKUP_ICON_BYTES = 1_000_000;
+const BACKUP_TOTAL_BYTES = LIMITS.bytes + 20_000_000;
+
 export async function exportPlaylist(title, tracks, cover) {
   validatePlaylist(title, tracks);
   const files = {};
+  const assets = [];
   const manifest = { version: 1, title: title.trim(), tracks: [] };
+  let totalBytes = tracks.reduce((total, track) => total + track.audio.size, 0);
+  const addArtwork = (blob, limit) => {
+    if (blob.size > limit) throw new Error(`Backup images must be ${limit / 1_000_000} MB or smaller.`);
+    totalBytes += blob.size;
+    if (totalBytes > BACKUP_TOTAL_BYTES) throw new Error('Backup audio and images exceed the 520 MB ZIP restore limit.');
+  };
   if (cover) {
     if (!(cover instanceof Blob) || !['image/jpeg', 'image/png'].includes(cover.type)) throw new Error('Choose a JPEG or PNG cover image.');
+    addArtwork(cover, LIMITS.trackBytes);
     manifest.cover = cover.type === 'image/png' ? 'cover.png' : 'cover.jpg';
-    files[manifest.cover] = new Uint8Array(await cover.arrayBuffer());
+    assets.push([manifest.cover, cover, false]);
   }
   for (const [index, track] of tracks.entries()) {
     const name = trackName(track, index);
     const audio = `audio/${name}.mp3`;
     const icon = `icons/${name}.png`;
-    files[audio] = [new Uint8Array(await track.audio.arrayBuffer()), { level: 0 }];
-    files[icon] = new Uint8Array(await (await iconPng(track.title, track.kind, track.variant, track.artwork)).arrayBuffer());
+    const iconBlob = await iconPng(track.title, track.kind, track.variant, track.artwork);
+    addArtwork(iconBlob, BACKUP_ICON_BYTES);
+    assets.push([audio, track.audio, true], [icon, iconBlob, false]);
     const artwork = track.artwork && track.kind !== 'artwork' ? `artwork/${name}.png` : undefined;
-    if (artwork) files[artwork] = new Uint8Array(await track.artwork.arrayBuffer());
+    if (artwork) {
+      addArtwork(track.artwork, BACKUP_ICON_BYTES);
+      assets.push([artwork, track.artwork, false]);
+    }
     manifest.tracks.push({
       title: track.title, audio, icon, duration: track.duration,
       kind: track.kind, variant: track.variant, iconChosen: !!track.iconChosen, ...(artwork ? { artwork } : {}),
     });
   }
-  files['playlist.json'] = strToU8(JSON.stringify(manifest, null, 2));
+  const manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
+  if (manifestBytes.length > 1_000_000) throw new Error('The playlist manifest exceeds the 1 MB ZIP restore limit.');
+  for (const [path, blob, stored] of assets) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    files[path] = stored ? [bytes, { level: 0 }] : bytes;
+  }
+  files['playlist.json'] = manifestBytes;
   files['playlist.m3u'] = strToU8(`#EXTM3U\n${manifest.tracks.map((track) =>
     `#EXTINF:${Math.round(track.duration)},${track.title.replace(/[\r\n]/g, ' ')}\n${track.audio}`).join('\n')}\n`);
   files['UPLOAD-INSTRUCTIONS.txt'] = strToU8(
@@ -46,7 +67,7 @@ async function extractPlaylistFiles(file) {
     worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.files);
     worker.onerror = (event) => reject(new Error(`ZIP worker failed: ${event.message}`));
     worker.onmessageerror = () => reject(new Error('Could not read the ZIP worker response.'));
-    worker.postMessage({ file: archive, paths: [...paths], maxBytes, maxTotalBytes: LIMITS.bytes + 20_000_000 });
+    worker.postMessage({ file: archive, paths: [...paths], maxBytes, maxTotalBytes: BACKUP_TOTAL_BYTES });
   });
   try {
     return await collectPlaylistFiles(file, readFiles);
@@ -113,8 +134,13 @@ export async function importPlaylist(file) {
   }
   const png = async (path) => {
     const data = files[path];
-    if (!data || data.length > 1_000_000 || data.length < 8 ||
+    if (!data || data.length > BACKUP_ICON_BYTES || data.length < 33 ||
         ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => data[index] === byte)) {
+      throw new Error(`The ZIP contains a missing or invalid icon: ${path}`);
+    }
+    const header = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    if (header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452 ||
+        header.getUint32(16) !== 16 || header.getUint32(20) !== 16) {
       throw new Error(`The ZIP contains a missing or invalid icon: ${path}`);
     }
     const blob = new Blob([data], { type: 'image/png' });

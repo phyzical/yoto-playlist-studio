@@ -66,7 +66,7 @@ it('exports an ordered archive with matching audio/icon paths and explicit manua
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:archive');
 });
 
-const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAALElEQVR4AeyTsQ0AAAjCGv//WeUFHVhIYIShgQL6YxVs/q4UQBiEgR7k38EAAAD//16LopYAAAAGSURBVAMA7eIQERhjxOYAAAAASUVORK5CYII='), (char) => char.charCodeAt(0));
 
 it('round trips editable icon settings and saved artwork', async () => {
   vi.mocked(audioDuration).mockResolvedValue(12);
@@ -95,6 +95,31 @@ it('rejects duplicate entries and size limits in the extraction worker', () => {
     if (zip[i] === 97 && zip[i + 1] === 49) zip[i + 1] = 48;
   }
   expect(() => extractFiles(zip, ['a0'], 100, 100)).toThrow('duplicate');
+});
+
+it('enforces the 520 MB limit at the ZIP entry boundary', () => {
+  const entries = { cover: strToU8('c') };
+  for (let i = 0; i < 5; i++) {
+    entries[`a${i}`] = strToU8('a');
+    entries[`i${i}`] = png;
+  }
+  const archive = zipSync(entries, { level: 0 });
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  let coverOffset;
+  for (let offset = 0; offset <= archive.length - 46; offset++) {
+    if (view.getUint32(offset, true) !== 0x02014b50) continue;
+    const nameLength = view.getUint16(offset + 28, true);
+    const name = strFromU8(archive.subarray(offset + 46, offset + 46 + nameLength));
+    if (/^a\d$/.test(name)) view.setUint32(offset + 24, 100_000_000, true);
+    if (name === 'cover') {
+      coverOffset = offset + 24;
+      view.setUint32(coverOffset, 20_000_000 - 5 * png.length, true);
+    }
+  }
+  expect(coverOffset).toBeDefined();
+  expect(Object.keys(extractFiles(archive, Object.keys(entries), 100_000_000, 520_000_000))).toHaveLength(11);
+  view.setUint32(coverOffset, 20_000_001 - 5 * png.length, true);
+  expect(() => extractFiles(archive, Object.keys(entries), 100_000_000, 520_000_000)).toThrow('too large');
 });
 
 it('terminates the extraction worker when it fails', async () => {
@@ -141,6 +166,39 @@ it('rejects icons that cannot be decoded or are not 16×16', async () => {
     async decode() {}
   });
   await expect(importPlaylist(archive)).rejects.toThrow('invalid icon');
+});
+
+it.each([[17, 16], [16, 17], [65536, 16]])('rejects a %i×%i PNG before loading it', async (width, height) => {
+  const image = png.slice();
+  const header = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  header.setUint32(16, width);
+  header.setUint32(20, height);
+  const setSrc = vi.fn();
+  const decode = vi.fn();
+  vi.stubGlobal('Image', class {
+    set src(value) { setSrc(value); }
+    decode = decode;
+  });
+  const manifest = { version: 1, title: 'Mix', tracks: [{ title: 'Track', audio: 'a', icon: 'i', duration: 2 }] };
+  const archive = new Blob([zipSync({ 'playlist.json': strToU8(JSON.stringify(manifest)), a: strToU8('audio'), i: image })]);
+  await expect(importPlaylist(archive)).rejects.toThrow('invalid icon');
+  expect(setSrc).not.toHaveBeenCalled();
+  expect(decode).not.toHaveBeenCalled();
+});
+
+it('rejects truncated or malformed PNG headers before decoding', async () => {
+  const manifest = { version: 1, title: 'Mix', tracks: [{ title: 'Track', audio: 'a', icon: 'i', duration: 2 }] };
+  const invalidChunk = png.slice();
+  invalidChunk[12] = 0;
+  const invalidLength = png.slice();
+  invalidLength[11] = 12;
+  const decode = vi.fn();
+  vi.stubGlobal('Image', class { decode = decode; });
+  for (const icon of [png.slice(0, 24), invalidChunk, invalidLength]) {
+    const archive = new Blob([zipSync({ 'playlist.json': strToU8(JSON.stringify(manifest)), a: strToU8('audio'), i: icon })]);
+    await expect(importPlaylist(archive)).rejects.toThrow('invalid icon');
+  }
+  expect(decode).not.toHaveBeenCalled();
 });
 
 it('rejects corrupt audio even when the manifest contains a valid duration', async () => {
@@ -190,6 +248,66 @@ it.each([['image/jpeg', 'cover.jpg'], ['image/png', 'cover.png']])('exports and 
   expect(restored.cover.type).toBe(type);
   expect(await restored.cover.text()).toBe('cover');
   await vi.runAllTimersAsync();
+});
+
+it('round trips a 25 MB cover when the backup is within the combined size limit', async () => {
+  vi.useFakeTimers();
+  let archive;
+  vi.stubGlobal('document', { createElement: () => ({ click() {} }) });
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { archive = blob; return 'blob:archive'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  vi.mocked(iconPng).mockResolvedValueOnce(new Blob([png], { type: 'image/png' }));
+  const cover = new Blob([png, new Uint8Array(25_000_000 - png.length)], { type: 'image/png' });
+  await exportPlaylist('Mix', [{ title: 'Track', audio: new Blob(['audio']), duration: 2, kind: 'star', variant: 0 }], cover);
+  const restored = await importPlaylist(archive);
+  expect(restored.cover.size).toBe(25_000_000);
+  expect(restored.tracks[0].title).toBe('Track');
+  await vi.runAllTimersAsync();
+});
+
+it('rejects five 100 MB tracks with a 25 MB cover before attempting a download', async () => {
+  const audio = new Blob(['audio']);
+  const cover = new Blob(['cover'], { type: 'image/png' });
+  Object.defineProperty(audio, 'size', { value: 100_000_000 });
+  Object.defineProperty(cover, 'size', { value: 25_000_000 });
+  const tracks = Array.from({ length: 5 }, (_, index) => ({ title: `Track ${index}`, audio, duration: 2, kind: 'star', variant: 0 }));
+  const createUrl = vi.spyOn(URL, 'createObjectURL');
+  await expect(exportPlaylist('Mix', tracks, cover)).rejects.toThrow('520 MB ZIP restore limit');
+  expect(createUrl).not.toHaveBeenCalled();
+});
+
+it('accepts and restores a backup at the simulated 520 MB boundary', async () => {
+  vi.useFakeTimers();
+  let archive;
+  vi.stubGlobal('document', { createElement: () => ({ click() {} }) });
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { archive = blob; return 'blob:archive'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  // Simulate large input sizes without allocating hundreds of megabytes.
+  const audio = new Blob(['audio']);
+  const cover = new Blob(['cover'], { type: 'image/png' });
+  Object.defineProperty(audio, 'size', { value: 100_000_000 });
+  Object.defineProperty(cover, 'size', { value: 20_000_000 - 5 * png.length });
+  const tracks = Array.from({ length: 5 }, (_, index) => ({ title: `Track ${index}`, audio, duration: 2, kind: 'star', variant: 0 }));
+  for (const track of tracks) vi.mocked(iconPng).mockResolvedValueOnce(new Blob([png], { type: 'image/png' }));
+  await exportPlaylist('Mix', tracks, cover);
+  const restored = await importPlaylist(archive);
+  expect(restored.tracks).toHaveLength(5);
+  expect(await restored.cover.text()).toBe('cover');
+  await vi.runAllTimersAsync();
+});
+
+it('rejects backup covers and icons larger than the restore limits', async () => {
+  const cover = new Blob(['cover'], { type: 'image/png' });
+  Object.defineProperty(cover, 'size', { value: 100_000_001 });
+  const tracks = [{ title: 'Track', audio: new Blob(['audio']), duration: 2, kind: 'star', variant: 0 }];
+  await expect(exportPlaylist('Mix', tracks, cover)).rejects.toThrow('100 MB or smaller');
+  const icon = new Blob(['icon'], { type: 'image/png' });
+  Object.defineProperty(icon, 'size', { value: 1_000_001 });
+  vi.mocked(iconPng).mockResolvedValueOnce(icon);
+  await expect(exportPlaylist('Mix', tracks)).rejects.toThrow('1 MB or smaller');
+  tracks[0].artwork = icon;
+  vi.mocked(iconPng).mockResolvedValueOnce(new Blob([png], { type: 'image/png' }));
+  await expect(exportPlaylist('Mix', tracks)).rejects.toThrow('1 MB or smaller');
 });
 
 it('rejects missing and unreadable cover images', async () => {
