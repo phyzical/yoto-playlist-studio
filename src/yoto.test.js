@@ -51,6 +51,31 @@ describe('Yoto publishing protocol', () => {
     const create = fetch.mock.calls[4];
     expect(create[0]).toBe('https://api.yotoplay.com/content');
     expect(JSON.parse(create[1].body).content.chapters[0].tracks[0].trackUrl).toBe('yoto:#hash');
+    expect(JSON.parse(create[1].body).metadata).not.toHaveProperty('cover');
+  });
+  it('uploads the optional cover and attaches its media URL to the playlist', async () => {
+    const cover = new Blob(['cover'], { type: 'image/jpeg' });
+    fetch.mockResolvedValueOnce(json({ coverImage: { mediaUrl: 'https://media.example/cover' } }))
+      .mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(json({ transcode }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }))
+      .mockResolvedValueOnce(json({ cardId: 'card' }));
+    const progress = vi.fn();
+    await publishPlaylist('Mix', [{ title: 'Track', audio: new Blob(['mp3']), duration: 30, kind: 'star', variant: 0 }], progress, cover);
+
+    expect(fetch.mock.calls[0][0]).toBe('https://api.yotoplay.com/media/coverImage/user/me/upload?autoconvert=true&coverType=default');
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token', 'Content-Type': 'image/jpeg' }, body: cover });
+    const content = JSON.parse(fetch.mock.calls[5][1].body);
+    expect(content.metadata.cover).toEqual({ imageL: 'https://media.example/cover' });
+    expect(content.metadata.media.duration).toBe(30);
+    expect(progress.mock.calls[0]).toEqual(['Uploading playlist cover...', 0]);
+  });
+  it('stops before uploading tracks if Yoto returns an invalid cover URL', async () => {
+    fetch.mockResolvedValueOnce(json({ coverImage: { mediaUrl: 'http://insecure.example/cover' } }));
+    const track = { title: 'Track', audio: new Blob(['mp3']), duration: 30, kind: 'star', variant: 0 };
+    await expect(publishPlaylist('Mix', [track], vi.fn(), new Blob(['cover'], { type: 'image/png' }))).rejects.toThrow('valid cover image URL');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('waits for pending processing and reports authorization errors without creating a playlist', async () => {
     vi.useFakeTimers();

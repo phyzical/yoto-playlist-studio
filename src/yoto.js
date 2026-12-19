@@ -49,9 +49,23 @@ export async function uploadAudio(audio) {
   throw new Error('Yoto audio processing timed out after five minutes. No playlist was created.');
 }
 
-export async function publishPlaylist(title, tracks, onProgress) {
+export async function publishPlaylist(title, tracks, onProgress, cover) {
   validatePlaylist(title, tracks);
   accessToken();
+  let coverUrl;
+  if (cover) {
+    if (!(cover instanceof Blob) || !['image/jpeg', 'image/png'].includes(cover.type)) {
+      throw new Error('Choose a JPEG or PNG cover image.');
+    }
+    onProgress('Uploading playlist cover...', 0);
+    const result = await request('/media/coverImage/user/me/upload?autoconvert=true&coverType=default', {
+      method: 'POST', headers: { 'Content-Type': cover.type }, body: cover,
+    });
+    coverUrl = result?.coverImage?.mediaUrl;
+    if (typeof coverUrl !== 'string' || !URL.canParse(coverUrl) || new URL(coverUrl).protocol !== 'https:') {
+      throw new Error('Yoto did not return a valid cover image URL.');
+    }
+  }
   const uploaded = [];
   for (const [index, track] of tracks.entries()) {
     onProgress(`Uploading ${index + 1}/${tracks.length}: ${track.title}`, index);
@@ -65,7 +79,7 @@ export async function publishPlaylist(title, tracks, onProgress) {
     if (!result.displayIcon?.mediaId) throw new Error(`Yoto did not return an icon ID for "${track.title}".`);
     uploaded.push({ title: track.title, transcode, mediaId: result.displayIcon.mediaId });
   }
-  const content = createYotoContent(title, uploaded);
+  const content = createYotoContent(title, uploaded, coverUrl);
   onProgress('Creating your Yoto playlist...', tracks.length);
   // Never automatically retry this non-idempotent request: it could create duplicate playlists.
   try {
