@@ -35,17 +35,48 @@ export async function listMyPlaylists() {
 
 export async function getMyPlaylist(cardId) {
   if (typeof cardId !== 'string' || !cardId) throw new Error('Choose a Yoto playlist to edit.');
-  const data = await request(`/content/${encodeURIComponent(cardId)}`);
+  const data = await request(`/content/${encodeURIComponent(cardId)}`, { cache: 'no-store' });
   const card = data?.card;
+  if (!validCard(card, cardId)) {
+    throw new Error('Yoto returned an invalid playlist. It could not be loaded for editing.');
+  }
+  return card;
+}
+
+function validCard(card, cardId) {
   if (!card || card.cardId !== cardId || typeof card.title !== 'string' ||
       !card.content || !Array.isArray(card.content.chapters) || !card.content.chapters.length ||
       card.content.chapters.length > LIMITS.tracks ||
       card.content.chapters.some((chapter) => !chapter || typeof chapter.title !== 'string' ||
         !Array.isArray(chapter.tracks) || !chapter.tracks.length ||
         chapter.tracks.some((track) => !validMedia(track)))) {
-    throw new Error('Yoto returned an invalid playlist. It could not be loaded for editing.');
+    return false;
   }
-  return card;
+  return true;
+}
+
+function sameCard(first, second) {
+  const canonical = (value) => JSON.stringify(value, (_, item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]]));
+  });
+  return canonical(first) === canonical(second);
+}
+
+function containsFields(actual, expected) {
+  if (!expected || typeof expected !== 'object') return true;
+  if (!actual || typeof actual !== 'object' || Array.isArray(actual) !== Array.isArray(expected)) return false;
+  if (Array.isArray(expected)) {
+    return actual.length === expected.length && expected.every((item, index) => containsFields(actual[index], item));
+  }
+  return Object.keys(expected).every((key) => Object.hasOwn(actual, key) && containsFields(actual[key], expected[key]));
+}
+
+async function ensureUnchanged(card) {
+  const latest = await getMyPlaylist(card.cardId);
+  if (!sameCard(card, latest)) {
+    throw new Error('This playlist changed in Yoto since it was loaded. Your edits have not been saved. Copy any unsaved changes, then reload the playlist before editing again.');
+  }
 }
 
 export async function uploadAudio(audio) {
@@ -144,6 +175,8 @@ export async function updateMyPlaylist(card, title, entries, onProgress, cover, 
     ? entry.remoteChapter.tracks
     : [{ duration: entry.duration, fileSize: entry.audio.size }]));
   accessToken();
+  onProgress('Checking for changes in Yoto...', 0);
+  await ensureUnchanged(card);
 
   let coverUrl;
   if (cover) {
@@ -204,13 +237,19 @@ export async function updateMyPlaylist(card, title, entries, onProgress, cover, 
   updateCardMedia(updatedCard, chapters);
   if (coverUrl) updatedCard.metadata.cover = { ...updatedCard.metadata.cover, imageL: coverUrl };
   else if (removeCover) delete updatedCard.metadata.cover;
+  await ensureUnchanged(card);
   onProgress('Saving changes to your Yoto playlist...', entries.length);
   // Never automatically retry this update: a lost response leaves the result unknown.
   try {
-    await request('/content', {
+    const result = await request('/content', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updatedCard),
     });
-    return { card: updatedCard };
+    const savedCard = result?.card;
+    const matchesChapters = validCard(savedCard, card.cardId) &&
+      containsFields(savedCard, updatedCard) &&
+      savedCard.content.chapters.length === chapters.length &&
+      savedCard.content.chapters.every((chapter, index) => chapter.key === chapters[index].key);
+    return matchesChapters ? { card: savedCard } : { card: updatedCard, needsReload: true };
   } catch (error) {
     throw new Error(`Playlist update could not be confirmed. Check your Yoto library before retrying. ${error.message}`);
   }

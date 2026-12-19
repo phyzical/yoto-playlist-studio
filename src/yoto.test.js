@@ -120,18 +120,20 @@ describe('Yoto publishing protocol', () => {
       content: { chapters: [chapter], playbackType: 'linear' },
       metadata: { media: { duration: 30, fileSize: 500, readableFileSize: 0.5 }, other: 'keep' },
     };
-    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
       .mockResolvedValueOnce(new Response(null))
       .mockResolvedValueOnce(json({ transcode }))
       .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'new-icon' } }))
-      .mockResolvedValueOnce(json({ card: { ...card, title: 'Updated mix' } }));
+      .mockResolvedValueOnce(json({ card }))
+      .mockImplementationOnce(async (_, options) => json({ card: JSON.parse(options.body) }));
     const entries = [
       { title: 'Renamed chapter', remoteChapter: chapter },
       { title: 'New track', audio: new Blob(['mp3']), duration: 30, kind: 'star', variant: 0 },
     ];
 
     const result = await updateMyPlaylist(card, 'Updated mix', entries, vi.fn());
-    const save = fetch.mock.calls[4];
+    const save = fetch.mock.calls[6];
     const body = JSON.parse(save[1].body);
     expect(save[0]).toBe('https://api.yotoplay.com/content');
     expect(body).toMatchObject({
@@ -153,13 +155,15 @@ describe('Yoto publishing protocol', () => {
       tracks: [{ key: '01', title: 'Chapter', trackUrl: 'yoto:#audio', duration: 30, fileSize: 500 }],
     };
     const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] }, metadata: {} };
-    fetch.mockResolvedValueOnce(json({ card }));
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ card }))
+      .mockImplementationOnce(async (_, options) => json({ card: JSON.parse(options.body) }));
 
     await updateMyPlaylist(card, 'Renamed mix', [{ title: 'Chapter', remoteChapter: chapter }], vi.fn());
 
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(fetch.mock.calls[0][0]).toBe('https://api.yotoplay.com/content');
-    expect(JSON.parse(fetch.mock.calls[0][1].body).title).toBe('Renamed mix');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[2][0]).toBe('https://api.yotoplay.com/content');
+    expect(JSON.parse(fetch.mock.calls[2][1].body).title).toBe('Renamed mix');
   });
   it('rejects combined remote and local media exceeding the limit before uploading anything', async () => {
     const remoteChapter = {
@@ -181,7 +185,8 @@ describe('Yoto publishing protocol', () => {
       tracks: Array.from({ length: 5 }, (_, i) => ({ duration: i === 4 ? 3580 : 3600, fileSize: 100 })),
     };
     const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [remoteChapter] } };
-    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
       .mockResolvedValueOnce(new Response(null))
       .mockResolvedValueOnce(json({ transcode }))
       .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }));
@@ -189,7 +194,7 @@ describe('Yoto publishing protocol', () => {
       { title: 'Chapter', remoteChapter },
       { title: 'New', duration: 20, audio: new Blob(['mp3']), kind: 'star', variant: 0 },
     ], vi.fn())).rejects.toThrow('5 hour');
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(5);
   });
   it('uploads a remote icon only when its replacement is dirty', async () => {
     const chapter = {
@@ -199,17 +204,79 @@ describe('Yoto publishing protocol', () => {
     };
     const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] } };
     const entry = { title: 'Chapter', remoteChapter: chapter, iconChosen: true, iconDirty: true, kind: 'star', variant: 0 };
-    fetch.mockResolvedValueOnce(json({ displayIcon: { mediaId: 'new' } }))
-      .mockResolvedValueOnce(json({}));
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'new' } }))
+      .mockResolvedValueOnce(json({ card }))
+      .mockImplementationOnce(async (_, options) => json({ card: JSON.parse(options.body) }));
     const first = await updateMyPlaylist(card, 'Mix', [entry], vi.fn());
     expect(first.card.content.chapters[0].display.icon16x16).toBe('yoto:#new');
     fetch.mockClear();
-    fetch.mockResolvedValueOnce(json({}));
+    fetch.mockResolvedValueOnce(json({ card: first.card }))
+      .mockResolvedValueOnce(json({ card: first.card }))
+      .mockImplementationOnce(async (_, options) => json({ card: JSON.parse(options.body) }));
     await updateMyPlaylist(first.card, 'Renamed', [{
       ...entry, remoteChapter: first.card.content.chapters[0], iconDirty: false,
     }], vi.fn());
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(JSON.parse(fetch.mock.calls[0][1].body).content.chapters[0].display.icon16x16).toBe('yoto:#new');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetch.mock.calls[2][1].body).content.chapters[0].display.icon16x16).toBe('yoto:#new');
+  });
+  it('rejects remote metadata or chapter changes before uploading', async () => {
+    const chapter = { key: '01', title: 'Chapter', tracks: [{ duration: 30, fileSize: 500 }] };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] }, metadata: { description: 'Original' } };
+    for (const latest of [
+      { ...card, metadata: { description: 'Changed elsewhere' } },
+      { ...card, content: { chapters: [chapter, { ...chapter, key: '02' }] } },
+    ]) {
+      fetch.mockResolvedValueOnce(json({ card: latest }));
+      await expect(updateMyPlaylist(card, 'My edits', [{ title: 'Chapter', remoteChapter: chapter, iconDirty: true }], vi.fn()))
+        .rejects.toThrow('changed in Yoto');
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.every(([url]) => url.endsWith('/content/abc12'))).toBe(true);
+  });
+  it('does not report a conflict when the same card fields arrive in a different order', async () => {
+    const chapter = { key: '01', title: 'Chapter', tracks: [{ duration: 30, fileSize: 500 }] };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] }, metadata: { description: 'Story', language: 'en' } };
+    const reordered = { metadata: { language: 'en', description: 'Story' }, content: card.content, title: 'Mix', cardId: 'abc12' };
+    fetch.mockResolvedValueOnce(json({ card: reordered }))
+      .mockResolvedValueOnce(json({ card: reordered }))
+      .mockImplementationOnce(async (_, options) => json({ card: JSON.parse(options.body) }));
+    await expect(updateMyPlaylist(card, 'Updated', [{ title: 'Chapter', remoteChapter: chapter }], vi.fn()))
+      .resolves.toMatchObject({ card: { title: 'Updated' } });
+  });
+  it('checks again after uploading and refuses to overwrite a concurrent change', async () => {
+    const chapter = { key: '01', title: 'Chapter', tracks: [{ duration: 30, fileSize: 500 }] };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] } };
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'new' } }))
+      .mockResolvedValueOnce(json({ card: { ...card, title: 'Changed elsewhere' } }));
+    await expect(updateMyPlaylist(card, 'My edits', [{
+      title: 'Chapter', remoteChapter: chapter, iconDirty: true, kind: 'star', variant: 0,
+    }], vi.fn())).rejects.toThrow('changed in Yoto');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/content'))).toBe(false);
+  });
+  it('requires a reload after a successful update without a complete returned card', async () => {
+    const chapter = { key: '01', title: 'Chapter', tracks: [{ duration: 30, fileSize: 500 }] };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] } };
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({}));
+    await expect(updateMyPlaylist(card, 'New title', [{ title: 'Chapter', remoteChapter: chapter }], vi.fn()))
+      .resolves.toMatchObject({ needsReload: true, card: { title: 'New title' } });
+  });
+  it('requires a reload when the returned card omits fields from the saved playlist', async () => {
+    const chapter = { key: '01', title: 'Chapter', tracks: [{ duration: 30, fileSize: 500 }] };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] }, extra: 'preserve' };
+    fetch.mockResolvedValueOnce(json({ card }))
+      .mockResolvedValueOnce(json({ card }))
+      .mockImplementationOnce(async (_, options) => {
+        const saved = JSON.parse(options.body);
+        delete saved.extra;
+        return json({ card: saved });
+      });
+    await expect(updateMyPlaylist(card, 'New title', [{ title: 'Chapter', remoteChapter: chapter }], vi.fn()))
+      .resolves.toMatchObject({ needsReload: true });
   });
   it('stops before uploading tracks if Yoto returns an invalid cover URL', async () => {
     fetch.mockResolvedValueOnce(json({ coverImage: { mediaUrl: 'http://insecure.example/cover' } }));

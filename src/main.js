@@ -15,6 +15,7 @@ let coverUrlIsLocal = false;
 let coverDirty = false;
 let removeRemoteCover = false;
 let editingPlaylist;
+let editingNeedsReload = false;
 let busy = false;
 let leavingPage = false;
 let published = false;
@@ -254,6 +255,7 @@ function updateControls() {
   if (!ready) missing.push(tracks.length ? 'prepare or remove unfinished tracks' : 'add a track');
   if (!$('#consent').checked) missing.push('confirm upload permission');
   const saveHint = busy ? 'Please wait for the current action to finish.'
+    : editingNeedsReload ? 'Saved, but the playlist must be reloaded before saving again.'
     : published ? 'Saved to Yoto.'
       : missing.length ? `To save: ${missing.join(', ')}.` : 'Ready to save to Yoto.';
   const saveLabel = published
@@ -264,7 +266,7 @@ function updateControls() {
     ? 'Yoto-hosted audio cannot be downloaded into a ZIP backup.'
     : 'MP3 files + matching PNG icons + optional cover + playlist manifest';
   for (const selector of ['#publish', '#mobile-publish']) {
-    $(selector).disabled = busy || missing.length > 0 || published;
+    $(selector).disabled = busy || missing.length > 0 || published || editingNeedsReload;
     $(selector).firstChild.textContent = saveLabel;
   }
   $('#save-hint').textContent = saveHint;
@@ -299,7 +301,7 @@ function updateControls() {
 }
 
 function trackPreview(track) {
-  if (track.remoteChapter && !track.iconChosen) return '<span class="remote-icon-placeholder">Yoto icon</span>';
+  if (track.remoteChapter && !track.iconDirty) return '<span class="remote-icon-placeholder">Yoto icon</span>';
   return track.kind === 'artwork'
     ? `<img src="${escape(track.artworkUrl)}" alt="" />`
     : iconSvg(track.title, track.kind, track.variant);
@@ -310,7 +312,7 @@ function renderIconChoices(track) {
   const choices = iconChoices($('#icon-search').value, !!track.artwork);
   $('#icon-results-count').textContent = choices.length ? `${choices.length} icons` : 'No matching icons.';
   $('#icon-results').innerHTML = choices.map(({ kind, label }) => `
-    <button type="button" class="icon-choice" data-kind="${escape(kind)}" aria-label="${escape(label)}" aria-pressed="${kind === track.kind && (!track.remoteChapter || !!track.iconChosen)}">
+    <button type="button" class="icon-choice" data-kind="${escape(kind)}" aria-label="${escape(label)}" aria-pressed="${kind === track.kind && (!track.remoteChapter || !!track.iconDirty)}">
       <span class="icon-choice-preview">${kind === 'artwork' ? `<img src="${escape(track.artworkUrl)}" alt="" />` : iconSvg(track.title, kind, track.variant)}</span>
       <span>${escape(label)}</span>
     </button>`).join('');
@@ -318,8 +320,8 @@ function renderIconChoices(track) {
 
 function refreshTrackIcon(track, row) {
   row.querySelector('.pixel-preview').innerHTML = trackPreview(track);
-  row.querySelector('[data-action="choose-icon"]').textContent = track.remoteChapter && !track.iconChosen ? 'Yoto icon (preserved)' : iconLabel(track.kind);
-  row.querySelector('[data-action="palette"]').disabled = track.kind === 'artwork' || !!track.remoteChapter && !track.iconChosen;
+  row.querySelector('[data-action="choose-icon"]').textContent = track.remoteChapter && !track.iconDirty ? 'Yoto icon (preserved)' : iconLabel(track.kind);
+  row.querySelector('[data-action="palette"]').disabled = track.kind === 'artwork' || !!track.remoteChapter && !track.iconDirty;
 }
 
 function renderTracks() {
@@ -328,7 +330,7 @@ function renderTracks() {
       <div class="track-position">${String(index + 1).padStart(2, '0')}</div>
       <div class="pixel-preview" aria-hidden="true">${trackPreview(track)}</div>
       <div class="track-info"><label class="sr-only" for="title-${track.id}">Track ${index + 1} title</label><input id="title-${track.id}" data-action="title" value="${escape(track.title)}" maxlength="160" ${busy ? 'disabled' : ''} /><span class="${track.error ? 'track-error' : ''}">${escape(track.error || (track.audio ? `${time(track.duration)} · MP3 · ${(track.audio.size / 1_000_000).toFixed(1)} MB` : track.remoteChapter ? `${time(track.duration)} · Saved in Yoto` : track.progress))}</span>
-      <div class="icon-options"><button data-action="choose-icon" class="icon-picker-button" ${busy ? 'disabled' : ''} aria-label="Choose icon for track ${index + 1}">${escape(track.remoteChapter && !track.iconChosen ? 'Yoto icon (preserved)' : iconLabel(track.kind))}</button><button data-action="palette" class="text-button" ${busy || track.kind === 'artwork' || track.remoteChapter && !track.iconChosen ? 'disabled' : ''} aria-label="Change colour palette for track ${index + 1}">New colours</button></div>
+      <div class="icon-options"><button data-action="choose-icon" class="icon-picker-button" ${busy ? 'disabled' : ''} aria-label="Choose icon for track ${index + 1}">${escape(track.remoteChapter && !track.iconDirty ? 'Yoto icon (preserved)' : iconLabel(track.kind))}</button><button data-action="palette" class="text-button" ${busy || track.kind === 'artwork' || track.remoteChapter && !track.iconDirty ? 'disabled' : ''} aria-label="Change colour palette for track ${index + 1}">New colours</button></div>
       ${track.audio ? `<audio controls preload="none" src="${track.url}" aria-label="Preview track ${index + 1}"></audio>` : ''}</div>
       <div class="track-actions"><button data-action="up" aria-label="Move track ${index + 1} up" ${busy || index === 0 ? 'disabled' : ''}>↑</button><button data-action="down" aria-label="Move track ${index + 1} down" ${busy || index === tracks.length - 1 ? 'disabled' : ''}>↓</button><button data-action="remove" aria-label="Remove track ${index + 1}" ${busy ? 'disabled' : ''}>×</button></div>
     </article>
@@ -338,7 +340,7 @@ function renderTracks() {
 
 function renderYotoPlaylists() {
   $('#yoto-playlists').innerHTML = (yotoPlaylists || [])
-    .map(({ cardId, title }) => `<li><span>${escape(title)}</span><button class="text-button" type="button" data-card-id="${escape(cardId)}" ${editingPlaylist?.cardId === cardId ? 'disabled' : ''}>${editingPlaylist?.cardId === cardId ? 'Editing' : 'Edit'}</button></li>`).join('');
+    .map(({ cardId, title }) => `<li><span>${escape(title)}</span><button class="text-button" type="button" data-card-id="${escape(cardId)}">${editingPlaylist?.cardId === cardId ? 'Reload' : 'Edit'}</button></li>`).join('');
   $('#yoto-playlists-status').textContent = yotoPlaylistsLoading
     ? 'Loading your playlists...'
     : yotoPlaylistsError
@@ -362,6 +364,7 @@ function clearEditorMedia() {
   coverUrlIsLocal = false;
   coverDirty = false;
   removeRemoteCover = false;
+  editingNeedsReload = false;
   $('#cover-preview').removeAttribute('src');
   $('#cover-preview').hidden = true;
   $('#remove-cover').hidden = true;
@@ -374,6 +377,7 @@ async function loadPlaylistForEditing(cardId) {
   }
   clearEditorMedia();
   editingPlaylist = card;
+  editingNeedsReload = false;
   $('#playlist-title').value = card.title;
   for (const chapter of card.content.chapters) {
     const duration = Number.isFinite(chapter.duration) && chapter.duration > 0
@@ -698,7 +702,7 @@ $('#tracks').addEventListener('click', (event) => {
     if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
     tracks.splice(index, 1);
   } else if (action === 'palette') {
-    if (track.remoteChapter && !track.iconChosen) return;
+    if (track.remoteChapter && !track.iconDirty) return;
     track.variant++;
     if (track.remoteChapter) track.iconDirty = true;
   } else {
@@ -869,7 +873,7 @@ $('#refresh-playlists').addEventListener('click', () => void run(loadYotoPlaylis
 $('#mobile-publish').addEventListener('click', () => $('#publish').click());
 $('#yoto-playlists').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-card-id]');
-  if (!button || busy || editingPlaylist?.cardId === button.dataset.cardId) return;
+  if (!button || busy) return;
   void run(() => loadPlaylistForEditing(button.dataset.cardId));
 });
 $('#stop-editing').addEventListener('click', () => {
@@ -877,6 +881,7 @@ $('#stop-editing').addEventListener('click', () => {
   if (!window.confirm('Start a new playlist? This clears the current editor contents and any unsaved Yoto changes.')) return;
   clearEditorMedia();
   editingPlaylist = undefined;
+  editingNeedsReload = false;
   $('#playlist-title').value = 'My little adventures';
   invalidatePublished();
   renderTracks();
@@ -891,6 +896,7 @@ $('#publish').addEventListener('click', () => void run(async () => {
     if (editingPlaylist) {
       const result = await updateMyPlaylist(editingPlaylist, $('#playlist-title').value, tracks, updateLoading, coverDirty ? cover : undefined, removeRemoteCover);
       editingPlaylist = result.card;
+      editingNeedsReload = !!result.needsReload;
       tracks.forEach((track, index) => {
         if (!track.remoteChapter) track.iconChosen = true;
         track.remoteChapter = editingPlaylist.content.chapters[index];
@@ -907,7 +913,9 @@ $('#publish').addEventListener('click', () => void run(async () => {
   published = true;
   $('#library').hidden = false;
   status(editingPlaylist
-    ? 'Changes saved to your Yoto playlist!'
+    ? editingNeedsReload
+      ? 'Changes saved, but Yoto did not return the full updated playlist. Reload it before saving again.'
+      : 'Changes saved to your Yoto playlist!'
     : 'Playlist created in your Yoto library! Link it to a Make Your Own card in the Yoto app or with your player.');
   renderYotoPlaylists();
   try { await loadYotoPlaylists(); } catch (error) { report(error); }
