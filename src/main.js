@@ -255,7 +255,7 @@ function updateControls() {
   if (!ready) missing.push(tracks.length ? 'prepare or remove unfinished tracks' : 'add a track');
   if (!$('#consent').checked) missing.push('confirm upload permission');
   const saveHint = busy ? 'Please wait for the current action to finish.'
-    : editingNeedsReload ? 'Saved, but the playlist must be reloaded before saving again.'
+    : editingNeedsReload ? 'The saved playlist could not be verified. Reload it before saving again.'
     : published ? 'Saved to Yoto.'
       : missing.length ? `To save: ${missing.join(', ')}.` : 'Ready to save to Yoto.';
   const saveLabel = published
@@ -914,7 +914,7 @@ $('#publish').addEventListener('click', () => void run(async () => {
   $('#library').hidden = false;
   status(editingPlaylist
     ? editingNeedsReload
-      ? 'Changes saved, but Yoto did not return the full updated playlist. Reload it before saving again.'
+      ? 'Yoto accepted the save, but the returned playlist could not be verified. Reload it before saving again.'
       : 'Changes saved to your Yoto playlist!'
     : 'Playlist created in your Yoto library! Link it to a Make Your Own card in the Yoto app or with your player.');
   renderYotoPlaylists();

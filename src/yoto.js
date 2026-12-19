@@ -63,13 +63,13 @@ function sameCard(first, second) {
   return canonical(first) === canonical(second);
 }
 
-function containsFields(actual, expected) {
-  if (!expected || typeof expected !== 'object') return true;
+function containsValues(actual, expected) {
+  if (!expected || typeof expected !== 'object') return actual === expected;
   if (!actual || typeof actual !== 'object' || Array.isArray(actual) !== Array.isArray(expected)) return false;
   if (Array.isArray(expected)) {
-    return actual.length === expected.length && expected.every((item, index) => containsFields(actual[index], item));
+    return actual.length === expected.length && expected.every((item, index) => containsValues(actual[index], item));
   }
-  return Object.keys(expected).every((key) => Object.hasOwn(actual, key) && containsFields(actual[key], expected[key]));
+  return Object.keys(expected).every((key) => Object.hasOwn(actual, key) && containsValues(actual[key], expected[key]));
 }
 
 async function ensureUnchanged(card) {
@@ -246,7 +246,8 @@ export async function updateMyPlaylist(card, title, entries, onProgress, cover, 
     });
     const savedCard = result?.card;
     const matchesChapters = validCard(savedCard, card.cardId) &&
-      containsFields(savedCard, updatedCard) &&
+      containsValues(savedCard, updatedCard) &&
+      (!removeCover || !!coverUrl || !Object.hasOwn(savedCard.metadata ?? {}, 'cover')) &&
       savedCard.content.chapters.length === chapters.length &&
       savedCard.content.chapters.every((chapter, index) => chapter.key === chapters[index].key);
     return matchesChapters ? { card: savedCard } : { card: updatedCard, needsReload: true };
