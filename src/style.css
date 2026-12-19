@@ -661,6 +661,23 @@ summary::marker {
   padding: 16px;
   overflow-wrap: anywhere
 }
+.error-top {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  width: min(1152px,calc(100% - 40px));
+  transform: translateX(-50%);
+  z-index: 20;
+  margin: 0;
+  box-shadow: 0 4px 16px #293d3940
+}
+.error.shake {
+  animation: error-shake .4s ease-in-out
+}
+@keyframes error-shake {
+  20%,60% { transform: translateX(calc(-50% - 6px)) }
+  40%,80% { transform: translateX(calc(-50% + 6px)) }
+}
 .loading {
   width: min(420px,calc(100% - 40px));
   border: 1px solid #e1e4d7;
@@ -704,7 +721,7 @@ summary::marker {
   to { transform: rotate(360deg) }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading-spinner { animation: none }
+  .loading-spinner,.error.shake { animation: none }
 }
 footer {
   max-width: 1192px;

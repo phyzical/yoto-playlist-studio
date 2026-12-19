@@ -35,6 +35,7 @@ document.querySelector('#app').innerHTML = `
     <span class="local-badge"><span></span> Your files stay yours</span>
   </header>
   <main>
+    <div id="error-top" class="error error-top" role="alert" hidden></div>
     <section class="intro">
       <div class="eyebrow">LITTLE FILES. BIG ADVENTURES.</div>
       <h1>Make their next<br><em>favourite playlist.</em></h1>
@@ -116,7 +117,7 @@ document.querySelector('#app').innerHTML = `
       </aside>
     </div>
     <div id="status" class="status" role="status" aria-live="polite">Ready for your first track. Files are held in memory; keep this tab open.</div>
-    <div id="error" class="error" role="alert" hidden></div>
+    <div id="error" class="error" aria-hidden="true" hidden></div>
   </main>
   <footer><span>Made for little listeners &amp; the people who make their playlists.</span><span>Independent project. Not affiliated with Yoto.</span></footer>
   <dialog id="icon-picker" class="icon-picker" aria-labelledby="icon-picker-title">
@@ -185,10 +186,21 @@ function closeLoading() {
 $('#loading').addEventListener('cancel', (event) => event.preventDefault());
 function report(error) {
   console.error(error);
-  $('#error').hidden = false;
-  $('#error').textContent = error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
+  for (const alert of [$('#error-top'), $('#error')]) {
+    alert.hidden = false;
+    alert.textContent = message;
+    alert.classList.remove('shake');
+    void alert.offsetWidth;
+    alert.classList.add('shake');
+  }
 }
-function clearError() { $('#error').hidden = true; }
+function clearError() {
+  for (const alert of [$('#error-top'), $('#error')]) {
+    alert.hidden = true;
+    alert.classList.remove('shake');
+  }
+}
 void readRuntimeClientId().then((runtimeClientId) => {
   if (runtimeClientId && !clientIdEdited && $('#client-id').value === buildClientId) $('#client-id').value = runtimeClientId;
 }).catch(report);
