@@ -14,6 +14,7 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 - Exports a ZIP containing numbered MP3s, matching transparent PNG icons, an optional cover, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
 - Restores Studio ZIP exports, including their cover, to continue editing or publish after signing in.
 - Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons, any cover and a new playlist directly to your library.
+- Follows your browser's light or dark appearance preference.
 
 No application backend, analytics, external fonts, CDN downloads or AI API keys. FFmpeg and its worker are served by your own host. Files stay in memory on your device until you explicitly publish to Yoto.
 
