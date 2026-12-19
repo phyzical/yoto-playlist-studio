@@ -77,26 +77,40 @@ export async function importPlaylist(file) {
     if (track.kind !== undefined) iconLabel(track.kind);
   }
   const files = readFiles(paths, LIMITS.trackBytes);
-  const png = (path) => {
+  const png = async (path) => {
     const data = files[path];
     if (!data || data.length > 1_000_000 || data.length < 8 ||
         ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => data[index] === byte)) {
       throw new Error(`The ZIP contains a missing or invalid icon: ${path}`);
     }
-    return new Blob([data], { type: 'image/png' });
+    const blob = new Blob([data], { type: 'image/png' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (image.naturalWidth !== 16 || image.naturalHeight !== 16) {
+        throw new Error('Icons must be 16×16 pixels.');
+      }
+    } catch (error) {
+      throw new Error(`The ZIP contains a missing or invalid icon: ${path}`, { cause: error });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    return blob;
   };
-  const tracks = manifest.tracks.map((track) => {
+  const tracks = await Promise.all(manifest.tracks.map(async (track) => {
     const audio = files[track.audio];
     if (!audio?.length) throw new Error(`The ZIP is missing audio for "${track.title}".`);
-    const icon = png(track.icon);
+    const icon = await png(track.icon);
     const kind = track.kind ?? 'artwork';
-    const artwork = track.artwork ? png(track.artwork) : kind === 'artwork' ? icon : undefined;
+    const artwork = track.artwork ? await png(track.artwork) : kind === 'artwork' ? icon : undefined;
     return {
       title: track.title, audio: new Blob([audio], { type: 'audio/mpeg' }),
       duration: track.duration, kind, variant: track.variant ?? 0,
       iconChosen: track.iconChosen ?? true, ...(artwork ? { artwork } : {}),
     };
-  });
+  }));
   validatePlaylist(manifest.title, tracks);
   return { title: manifest.title, tracks };
 }
