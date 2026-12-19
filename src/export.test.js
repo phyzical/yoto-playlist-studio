@@ -8,9 +8,25 @@ vi.mock('./media.js', () => ({ audioDuration: vi.fn() }));
 import { iconPng } from './icons.js';
 import { audioDuration } from './media.js';
 import { exportPlaylist, importPlaylist } from './export.js';
+import { extractFiles } from './zip-worker.js';
 
+let workers;
 beforeEach(() => {
+  workers = [];
   vi.mocked(audioDuration).mockReset().mockResolvedValue(2);
+  vi.stubGlobal('Worker', class {
+    constructor() { workers.push(this); }
+    async postMessage({ file, paths, maxBytes, maxTotalBytes }) {
+      try {
+        if (file) this.bytes = new Uint8Array(await file.arrayBuffer());
+        const files = extractFiles(this.bytes, paths, maxBytes, maxTotalBytes);
+        this.onmessage({ data: { files } });
+      } catch (error) {
+        this.onmessage({ data: { error: error.message } });
+      }
+    }
+    terminate = vi.fn();
+  });
   vi.stubGlobal('Image', class {
     naturalWidth = 16;
     naturalHeight = 16;
@@ -64,10 +80,36 @@ it('round trips editable icon settings and saved artwork', async () => {
     iconChosen: true, artwork: new Blob([png], { type: 'image/png' }),
   }]);
   const restored = await importPlaylist(archive);
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
   expect(restored.title).toBe('My mix');
   expect(restored.tracks[0]).toMatchObject({ title: 'Chapter', duration: 12, kind: 'star', variant: 2, iconChosen: true });
   expect(await restored.tracks[0].audio.text()).toBe('audio');
   expect(new Uint8Array(await restored.tracks[0].artwork.arrayBuffer())).toEqual(png);
+});
+
+it('rejects duplicate entries and size limits in the extraction worker', () => {
+  const zip = zipSync({ a0: strToU8('aa'), a1: strToU8('bb') }, { level: 0 });
+  expect(() => extractFiles(zip, ['a0'], 1, 100)).toThrow('too large');
+  expect(() => extractFiles(zip, ['a0', 'a1'], 2, 3)).toThrow('too large');
+  for (let i = 0; i < zip.length - 1; i++) {
+    if (zip[i] === 97 && zip[i + 1] === 49) zip[i + 1] = 48;
+  }
+  expect(() => extractFiles(zip, ['a0'], 100, 100)).toThrow('duplicate');
+});
+
+it('terminates the extraction worker when it fails', async () => {
+  await expect(importPlaylist(new Blob(['not a zip']))).rejects.toThrow('Could not read');
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+});
+
+it('reports worker startup failures and releases the worker', async () => {
+  const terminate = vi.fn();
+  vi.stubGlobal('Worker', class {
+    terminate = terminate;
+    postMessage() { queueMicrotask(() => this.onerror({ message: 'Worker unavailable' })); }
+  });
+  await expect(importPlaylist(new Blob(['zip']))).rejects.toThrow('ZIP worker failed: Worker unavailable');
+  expect(terminate).toHaveBeenCalledOnce();
 });
 
 it('restores older ZIPs using their exported icon as artwork', async () => {

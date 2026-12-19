@@ -1,4 +1,4 @@
-import { zip, unzipSync, strFromU8, strToU8 } from 'fflate';
+import { zip, strFromU8, strToU8 } from 'fflate';
 import { iconLabel, iconPng } from './icons.js';
 import { audioDuration } from './media.js';
 import { LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
@@ -40,29 +40,29 @@ export async function exportPlaylist(title, tracks, cover) {
   download(new Blob([bytes], { type: 'application/zip' }), `${safeName(title)}.zip`);
 }
 
-export async function importPlaylist(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const readFiles = (wanted, maxBytes) => {
-    let total = 0;
-    const seen = new Set();
-    return unzipSync(bytes, { filter(entry) {
-      if (!wanted.has(entry.name)) return false;
-      if (seen.has(entry.name)) throw new Error('The ZIP contains duplicate files.');
-      seen.add(entry.name);
-      total += entry.originalSize;
-      if (entry.originalSize > maxBytes || total > LIMITS.bytes + 20_000_000) {
-        throw new Error('The ZIP contains files that are too large.');
-      }
-      return true;
-    } });
-  };
+async function extractPlaylistFiles(file) {
+  const worker = new Worker(new URL('./zip-worker.js', import.meta.url), { type: 'module' });
+  const readFiles = (paths, maxBytes, archive) => new Promise((resolve, reject) => {
+    worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.files);
+    worker.onerror = (event) => reject(new Error(`ZIP worker failed: ${event.message}`));
+    worker.onmessageerror = () => reject(new Error('Could not read the ZIP worker response.'));
+    worker.postMessage({ file: archive, paths: [...paths], maxBytes, maxTotalBytes: LIMITS.bytes + 20_000_000 });
+  });
+  try {
+    return await collectPlaylistFiles(file, readFiles);
+  } finally {
+    worker.terminate();
+  }
+}
+
+async function collectPlaylistFiles(file, readFiles) {
   let manifest;
   try {
-    const files = readFiles(new Set(['playlist.json']), 1_000_000);
+    const files = await readFiles(['playlist.json'], 1_000_000, file);
     if (!files['playlist.json']) throw new Error('Missing playlist.json.');
     manifest = JSON.parse(strFromU8(files['playlist.json']));
   } catch (error) {
-    throw new Error('Could not read the Studio playlist manifest from this ZIP.', { cause: error });
+    throw new Error(`Could not read the Studio playlist manifest from this ZIP: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (!manifest || manifest.version !== 1 || typeof manifest.title !== 'string' ||
       !Array.isArray(manifest.tracks) || !manifest.tracks.length || manifest.tracks.length > LIMITS.tracks) {
@@ -89,7 +89,12 @@ export async function importPlaylist(file) {
     }
     if (track.kind !== undefined) iconLabel(track.kind);
   }
-  const files = readFiles(paths, LIMITS.trackBytes);
+  const files = await readFiles(paths, LIMITS.trackBytes);
+  return { manifest, files };
+}
+
+export async function importPlaylist(file) {
+  const { manifest, files } = await extractPlaylistFiles(file);
   let cover;
   if (manifest.cover) {
     const data = files[manifest.cover];
