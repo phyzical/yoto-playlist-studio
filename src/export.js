@@ -3,10 +3,15 @@ import { iconLabel, iconPng } from './icons.js';
 import { audioDuration } from './media.js';
 import { LIMITS, safeName, trackName, validatePlaylist } from './playlist.js';
 
-export async function exportPlaylist(title, tracks) {
+export async function exportPlaylist(title, tracks, cover) {
   validatePlaylist(title, tracks);
   const files = {};
   const manifest = { version: 1, title: title.trim(), tracks: [] };
+  if (cover) {
+    if (!(cover instanceof Blob) || !['image/jpeg', 'image/png'].includes(cover.type)) throw new Error('Choose a JPEG or PNG cover image.');
+    manifest.cover = cover.type === 'image/png' ? 'cover.png' : 'cover.jpg';
+    files[manifest.cover] = new Uint8Array(await cover.arrayBuffer());
+  }
   for (const [index, track] of tracks.entries()) {
     const name = trackName(track, index);
     const audio = `audio/${name}.mp3`;
@@ -26,6 +31,7 @@ export async function exportPlaylist(title, tracks) {
   files['UPLOAD-INSTRUCTIONS.txt'] = strToU8(
     'Open https://my.yotoplay.com/ and create a Make Your Own playlist.\n' +
     'Upload the numbered MP3 files in the audio folder in order, then assign each matching PNG from icons.\n' +
+    (cover ? 'Upload the cover image in this ZIP as the playlist cover.\n' : '') +
     'Link the finished playlist to a Make Your Own card using the Yoto app or player.\n' +
     'playlist.json is a Studio manifest, NOT an importable Yoto playlist. M3U is for other audio players.\n',
   );
@@ -63,6 +69,12 @@ export async function importPlaylist(file) {
     throw new Error('This ZIP has an invalid or unsupported Studio playlist manifest.');
   }
   const paths = new Set();
+  if (manifest.cover !== undefined) {
+    if (manifest.cover !== 'cover.png' && manifest.cover !== 'cover.jpg') {
+      throw new Error('This ZIP has an invalid cover image path.');
+    }
+    paths.add(manifest.cover);
+  }
   for (const track of manifest.tracks) {
     if (!track || typeof track.title !== 'string' || typeof track.audio !== 'string' ||
         typeof track.icon !== 'string' || (track.artwork !== undefined && typeof track.artwork !== 'string') ||
@@ -78,6 +90,22 @@ export async function importPlaylist(file) {
     if (track.kind !== undefined) iconLabel(track.kind);
   }
   const files = readFiles(paths, LIMITS.trackBytes);
+  let cover;
+  if (manifest.cover) {
+    const data = files[manifest.cover];
+    if (!data?.length) throw new Error('The ZIP is missing its cover image.');
+    cover = new Blob([data], { type: manifest.cover === 'cover.png' ? 'image/png' : 'image/jpeg' });
+    const url = URL.createObjectURL(cover);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+    } catch (error) {
+      throw new Error('The ZIP contains an invalid cover image.', { cause: error });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
   const png = async (path) => {
     const data = files[path];
     if (!data || data.length > 1_000_000 || data.length < 8 ||
@@ -120,7 +148,7 @@ export async function importPlaylist(file) {
     });
   }
   validatePlaylist(manifest.title, tracks);
-  return { title: manifest.title, tracks };
+  return { title: manifest.title, tracks, ...(cover ? { cover } : {}) };
 }
 
 export function download(blob, name) {

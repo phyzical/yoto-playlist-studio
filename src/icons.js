@@ -92,7 +92,7 @@ const librarySuggestions = libraryNames
 export function iconChoices(query = '', hasArtwork = false) {
   const terms = query.toLowerCase().trim().replace(/[-_]+/g, ' ').split(/\s+/).filter(Boolean);
   const choices = [
-    ...(hasArtwork ? [{ kind: 'artwork', label: 'Jellyfin or saved artwork' }] : []),
+    ...(hasArtwork ? [{ kind: 'artwork', label: 'Artwork' }] : []),
     ...iconKinds.map((kind) => ({ kind, label: `${kind} (template)` })),
     ...libraryNames.map((name) => ({ kind: `pixel:${name}`, label: `${name.replaceAll('-', ' ')} (pixelarticons)` })),
   ];
@@ -103,7 +103,7 @@ export function iconChoices(query = '', hasArtwork = false) {
 }
 
 export function iconLabel(kind) {
-  if (kind === 'artwork') return 'Jellyfin or saved artwork';
+  if (kind === 'artwork') return 'Artwork';
   if (Object.hasOwn(shapes, kind)) return `${kind} (template)`;
   if (kind.startsWith('pixel:') && Object.hasOwn(pixelArtIcons, kind.slice(6))) {
     return `${kind.slice(6).replaceAll('-', ' ')} (pixelarticons)`;
@@ -166,7 +166,7 @@ export async function artworkToIcon(source) {
     try { await image.decode(); }
     catch (error) {
       URL.revokeObjectURL(url);
-      throw new Error('The Jellyfin artwork could not be decoded.', { cause: error });
+      throw new Error('The artwork image could not be decoded.', { cause: error });
     }
   }
   let pixelator;
@@ -184,6 +184,13 @@ export async function artworkToIcon(source) {
     pixelator?.destroy();
     if (url) URL.revokeObjectURL(url);
   }
+}
+
+export async function setTrackArtwork(track, source) {
+  const artwork = await artworkToIcon(source);
+  const artworkUrl = URL.createObjectURL(artwork);
+  if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
+  Object.assign(track, { artwork, artworkUrl, kind: 'artwork' });
 }
 
 export async function iconPng(title, kind, variant, artwork) {

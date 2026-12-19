@@ -36,6 +36,7 @@ it('exports an ordered archive with matching audio/icon paths and explicit manua
   expect(link.click).toHaveBeenCalledOnce();
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files['playlist.json']));
+  expect(manifest).not.toHaveProperty('cover');
   expect(manifest.tracks.map(({ audio, icon }) => ({ audio, icon }))).toEqual([
     { audio: 'audio/001 - Same.mp3', icon: 'icons/001 - Same.png' },
     { audio: 'audio/002 - Same.mp3', icon: 'icons/002 - Same.png' },
@@ -127,4 +128,32 @@ it('enforces the total duration limit using audio metadata', async () => {
   }
   vi.mocked(audioDuration).mockResolvedValue(3001);
   await expect(importPlaylist(new Blob([zipSync(files)]))).rejects.toThrow('5 hour limit');
+});
+
+it.each([['image/jpeg', 'cover.jpg'], ['image/png', 'cover.png']])('exports and restores the original %s cover', async (type, name) => {
+  vi.useFakeTimers();
+  let archive;
+  vi.stubGlobal('document', { createElement: vi.fn(() => ({ click: vi.fn() })) });
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { archive = blob; return 'blob:archive'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const tracks = [{ title: 'Track', audio: new Blob(['audio']), duration: 1, kind: 'star', variant: 0 }];
+  vi.mocked(iconPng).mockResolvedValueOnce(new Blob([png], { type: 'image/png' }));
+
+  await exportPlaylist('Mix', tracks, new Blob(['cover'], { type }));
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  expect(JSON.parse(strFromU8(files['playlist.json'])).cover).toBe(name);
+  expect(strFromU8(files[name])).toBe('cover');
+  expect(strFromU8(files['UPLOAD-INSTRUCTIONS.txt'])).toContain('Upload the cover image');
+  const restored = await importPlaylist(archive);
+  expect(restored.cover.type).toBe(type);
+  expect(await restored.cover.text()).toBe('cover');
+  await vi.runAllTimersAsync();
+});
+
+it('rejects missing and unreadable cover images', async () => {
+  const manifest = { version: 1, title: 'Mix', cover: 'cover.png', tracks: [{ title: 'Track', audio: 'a', icon: 'i', duration: 2 }] };
+  const files = { 'playlist.json': strToU8(JSON.stringify(manifest)), a: strToU8('audio'), i: png };
+  await expect(importPlaylist(new Blob([zipSync(files)]))).rejects.toThrow('missing its cover');
+  vi.stubGlobal('Image', class { async decode() { throw new Error('Bad image'); } });
+  await expect(importPlaylist(new Blob([zipSync({ ...files, 'cover.png': strToU8('bad') })]))).rejects.toThrow('invalid cover');
 });
