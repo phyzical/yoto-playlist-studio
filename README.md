@@ -132,3 +132,7 @@ If you find Yoto Playlist Studio useful, you can [buy me a coffee](https://www.b
 - Resumable uploads and explicit cancellation for large batches.
 
 This is a vibe-coded side project I built for my partner. It is independent of Yoto, not endorsed by them, and provided as-is without guarantees. Original project code and documentation are licensed under the [Yoto Playlist Studio No-Cost Redistribution License](LICENSE), a custom source-available license that prohibits charging specifically for copies of the project. It is not an OSI-approved open-source license. Third-party dependencies and assets retain their own licenses; review their distribution obligations before redistributing builds (the included FFmpeg core contains GPL components).
+
+---
+
+[Buy me a beer](https://buymeacoffee.com/phyzical)
