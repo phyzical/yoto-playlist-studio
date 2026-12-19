@@ -12,6 +12,7 @@ const tracks = [];
 let cover;
 let coverUrl;
 let coverUrlIsLocal = false;
+let coverDirty = false;
 let removeRemoteCover = false;
 let editingPlaylist;
 let busy = false;
@@ -106,11 +107,11 @@ document.querySelector('#app').innerHTML = `
       <aside>
         <section class="panel finish-panel" aria-labelledby="finish-heading">
           <div class="eyebrow">READY WHEN YOU ARE</div><h2 id="finish-heading">From here to their ears.</h2>
-          <p>Download your mix, or connect your account to create a playlist in your Yoto library.</p>
+          <p>Save your mix to Yoto, or download a ZIP for later.</p>
           <div class="stats"><div><strong id="ready-count">0</strong><span>tracks ready</span></div><div><strong id="size">0 MB</strong><span>of 500 MB</span></div></div>
-          <button id="export" class="button primary" disabled>Download playlist ZIP <span aria-hidden="true">↓</span></button>
-          <span id="export-note" class="button-note">MP3 files + matching PNG icons + optional cover + playlist manifest</span>
-          <div class="divider"><span>OR SEND IT STRAIGHT TO YOTO</span></div>
+          <button id="publish" class="button primary" aria-describedby="save-hint" disabled>Save Yoto playlist <span aria-hidden="true">↗</span></button>
+          <p id="save-hint" class="save-hint"></p>
+          <label class="consent"><input id="consent" type="checkbox" /> I have permission to use this audio and artwork and agree to upload any new tracks, icons and cover to Yoto.</label>
           <details id="account"><summary>Connect your Yoto account <span id="connection" class="connection">Not connected</span></summary>
             <div class="account-content">
             <details class="developer-app-settings"><summary>Use your own Yoto developer app (optional)</summary>
@@ -125,9 +126,10 @@ document.querySelector('#app').innerHTML = `
             <p id="yoto-playlists-status" role="status" aria-live="polite"></p>
             <ul id="yoto-playlists"></ul>
           </section>
-          <button id="publish" class="button secondary" disabled>Create Yoto playlist <span aria-hidden="true">↗</span></button>
-          <label class="consent"><input id="consent" type="checkbox" /> I have permission to use this audio and artwork and agree to upload any new tracks, icons and cover to Yoto.</label>
           <a id="library" class="library-link" href="https://my.yotoplay.com/" target="_blank" rel="noreferrer" hidden>Open Yoto to find and link your playlist ↗</a>
+          <div class="divider"><span>OR KEEP A LOCAL BACKUP</span></div>
+          <button id="export" class="button secondary" disabled>Download playlist ZIP <span aria-hidden="true">↓</span></button>
+          <span id="export-note" class="button-note">MP3 files + matching PNG icons + optional cover + playlist manifest</span>
         </section>
         <section class="privacy-note"><span class="privacy-mark" aria-hidden="true">✳</span><div><strong>A little more private.</strong><p>Conversion and pixel art happen in your browser. No media leaves your device unless you choose to publish to Yoto.</p></div></section>
         <section class="tips"><h3>Small pixels. Big personality.</h3><p>Jellyfin artwork becomes pixel art when available. Upload a photo or search the icon library to choose your own. No AI service or API key needed.</p><p>100 tracks · 60 minutes / 100 MB each<br>5 hours / 500 MB per playlist</p></section>
@@ -137,6 +139,10 @@ document.querySelector('#app').innerHTML = `
     <div id="error" class="error" aria-hidden="true" hidden></div>
   </main>
   <footer><span>Made for little listeners &amp; the people who make their playlists.</span><span>Independent project. Not affiliated with Yoto.</span></footer>
+  <div class="mobile-save">
+    <button id="mobile-publish" class="button primary" type="button" aria-describedby="mobile-save-hint" disabled>Save Yoto playlist <span aria-hidden="true">↗</span></button>
+    <div class="mobile-save-details"><span id="mobile-save-hint"></span><a href="#finish-heading">Save options</a></div>
+  </div>
   <dialog id="icon-picker" class="icon-picker" aria-labelledby="icon-picker-title">
     <div class="icon-picker-heading"><h2 id="icon-picker-title">Choose an icon</h2><button id="icon-picker-close" class="text-button" type="button">Close</button></div>
     <label class="input-label" for="icon-photo">Upload a photo for this track</label>
@@ -242,15 +248,28 @@ function invalidatePublished() {
 function updateControls() {
   const ready = tracks.length > 0 && tracks.every((track) => track.audio || track.remoteChapter);
   const exportable = tracks.length > 0 && tracks.every((track) => track.audio);
+  const connected = isConnected();
+  const missing = [];
+  if (!connected) missing.push('connect to Yoto');
+  if (!ready) missing.push(tracks.length ? 'prepare or remove unfinished tracks' : 'add a track');
+  if (!$('#consent').checked) missing.push('confirm upload permission');
+  const saveHint = busy ? 'Please wait for the current action to finish.'
+    : published ? 'Saved to Yoto.'
+      : missing.length ? `To save: ${missing.join(', ')}.` : 'Ready to save to Yoto.';
+  const saveLabel = published
+    ? editingPlaylist ? 'Changes saved ' : 'Playlist created '
+    : editingPlaylist ? 'Save changes to Yoto ' : 'Save Yoto playlist ';
   $('#export').disabled = busy || !exportable;
   $('#export-note').textContent = editingPlaylist && !exportable
     ? 'Yoto-hosted audio cannot be downloaded into a ZIP backup.'
     : 'MP3 files + matching PNG icons + optional cover + playlist manifest';
-  $('#publish').disabled = busy || !ready || !isConnected() || !$('#consent').checked || published;
-  $('#publish').firstChild.textContent = published
-    ? editingPlaylist ? 'Changes saved ' : 'Playlist created '
-    : editingPlaylist ? 'Save changes to Yoto ' : 'Create Yoto playlist ';
-  $('#existing-playlists').hidden = !isConnected();
+  for (const selector of ['#publish', '#mobile-publish']) {
+    $(selector).disabled = busy || missing.length > 0 || published;
+    $(selector).firstChild.textContent = saveLabel;
+  }
+  $('#save-hint').textContent = saveHint;
+  $('#mobile-save-hint').textContent = saveHint;
+  $('#existing-playlists').hidden = !connected;
   $('#refresh-playlists').disabled = busy || yotoPlaylistsLoading;
   for (const selector of ['#connect', '#disconnect', '#playlist-title', '#playlist-cover', '#remove-cover', '#client-id', '#files', '#project-zip', '#consent', '#stop-editing']) {
     $(selector).disabled = busy;
@@ -269,8 +288,8 @@ function updateControls() {
   $('#jellyfin-back').textContent = jellyfinReturnSearch && jellyfinPath.length === 1 ? '← Back to search results' : '← Back';
   $('#jellyfin-clear-search').hidden = !jellyfinSearch;
   $('#jellyfin-more').hidden = jellyfinOffset >= jellyfinTotal;
-  $('#connection').textContent = isConnected() ? 'Connected' : 'Not connected';
-  $('#disconnect').hidden = !isConnected();
+  $('#connection').textContent = connected ? 'Connected' : 'Not connected';
+  $('#disconnect').hidden = !connected;
   $('#track-count').textContent = `${tracks.length} / 100 tracks`;
   $('#ready-count').textContent = tracks.filter((track) => track.audio || track.remoteChapter).length;
   $('#size').textContent = `${(tracks.reduce((sum, track) => sum + (track.audio?.size ?? track.remoteChapter?.tracks?.reduce((bytes, item) => bytes + (item.fileSize || 0), 0) ?? 0), 0) / 1_000_000).toFixed(1)} MB`;
@@ -280,6 +299,7 @@ function updateControls() {
 }
 
 function trackPreview(track) {
+  if (track.remoteChapter && !track.iconChosen) return '<span class="remote-icon-placeholder">Yoto icon</span>';
   return track.kind === 'artwork'
     ? `<img src="${escape(track.artworkUrl)}" alt="" />`
     : iconSvg(track.title, track.kind, track.variant);
@@ -290,7 +310,7 @@ function renderIconChoices(track) {
   const choices = iconChoices($('#icon-search').value, !!track.artwork);
   $('#icon-results-count').textContent = choices.length ? `${choices.length} icons` : 'No matching icons.';
   $('#icon-results').innerHTML = choices.map(({ kind, label }) => `
-    <button type="button" class="icon-choice" data-kind="${escape(kind)}" aria-label="${escape(label)}" aria-pressed="${kind === track.kind}">
+    <button type="button" class="icon-choice" data-kind="${escape(kind)}" aria-label="${escape(label)}" aria-pressed="${kind === track.kind && (!track.remoteChapter || !!track.iconChosen)}">
       <span class="icon-choice-preview">${kind === 'artwork' ? `<img src="${escape(track.artworkUrl)}" alt="" />` : iconSvg(track.title, kind, track.variant)}</span>
       <span>${escape(label)}</span>
     </button>`).join('');
@@ -298,8 +318,8 @@ function renderIconChoices(track) {
 
 function refreshTrackIcon(track, row) {
   row.querySelector('.pixel-preview').innerHTML = trackPreview(track);
-  row.querySelector('[data-action="choose-icon"]').textContent = iconLabel(track.kind);
-  row.querySelector('[data-action="palette"]').disabled = track.kind === 'artwork';
+  row.querySelector('[data-action="choose-icon"]').textContent = track.remoteChapter && !track.iconChosen ? 'Yoto icon (preserved)' : iconLabel(track.kind);
+  row.querySelector('[data-action="palette"]').disabled = track.kind === 'artwork' || !!track.remoteChapter && !track.iconChosen;
 }
 
 function renderTracks() {
@@ -308,7 +328,7 @@ function renderTracks() {
       <div class="track-position">${String(index + 1).padStart(2, '0')}</div>
       <div class="pixel-preview" aria-hidden="true">${trackPreview(track)}</div>
       <div class="track-info"><label class="sr-only" for="title-${track.id}">Track ${index + 1} title</label><input id="title-${track.id}" data-action="title" value="${escape(track.title)}" maxlength="160" ${busy ? 'disabled' : ''} /><span class="${track.error ? 'track-error' : ''}">${escape(track.error || (track.audio ? `${time(track.duration)} · MP3 · ${(track.audio.size / 1_000_000).toFixed(1)} MB` : track.remoteChapter ? `${time(track.duration)} · Saved in Yoto` : track.progress))}</span>
-      <div class="icon-options"><button data-action="choose-icon" class="icon-picker-button" ${busy ? 'disabled' : ''} aria-label="Choose icon for track ${index + 1}">${escape(iconLabel(track.kind))}</button><button data-action="palette" class="text-button" ${busy || track.kind === 'artwork' ? 'disabled' : ''} aria-label="Change colour palette for track ${index + 1}">New colours</button></div>
+      <div class="icon-options"><button data-action="choose-icon" class="icon-picker-button" ${busy ? 'disabled' : ''} aria-label="Choose icon for track ${index + 1}">${escape(track.remoteChapter && !track.iconChosen ? 'Yoto icon (preserved)' : iconLabel(track.kind))}</button><button data-action="palette" class="text-button" ${busy || track.kind === 'artwork' || track.remoteChapter && !track.iconChosen ? 'disabled' : ''} aria-label="Change colour palette for track ${index + 1}">New colours</button></div>
       ${track.audio ? `<audio controls preload="none" src="${track.url}" aria-label="Preview track ${index + 1}"></audio>` : ''}</div>
       <div class="track-actions"><button data-action="up" aria-label="Move track ${index + 1} up" ${busy || index === 0 ? 'disabled' : ''}>↑</button><button data-action="down" aria-label="Move track ${index + 1} down" ${busy || index === tracks.length - 1 ? 'disabled' : ''}>↓</button><button data-action="remove" aria-label="Remove track ${index + 1}" ${busy ? 'disabled' : ''}>×</button></div>
     </article>
@@ -340,6 +360,7 @@ function clearEditorMedia() {
   cover = undefined;
   coverUrl = undefined;
   coverUrlIsLocal = false;
+  coverDirty = false;
   removeRemoteCover = false;
   $('#cover-preview').removeAttribute('src');
   $('#cover-preview').hidden = true;
@@ -677,8 +698,9 @@ $('#tracks').addEventListener('click', (event) => {
     if (track.artworkUrl) URL.revokeObjectURL(track.artworkUrl);
     tracks.splice(index, 1);
   } else if (action === 'palette') {
+    if (track.remoteChapter && !track.iconChosen) return;
     track.variant++;
-    if (track.remoteChapter) track.iconChosen = true;
+    if (track.remoteChapter) track.iconDirty = true;
   } else {
     const target = action === 'up' ? index - 1 : index + 1;
     if (target < 0 || target >= tracks.length) return;
@@ -696,7 +718,7 @@ $('#tracks').addEventListener('change', (event) => {
   if (!track) return;
   if (action === 'title') {
     track.title = event.target.value.trim();
-    if (track.kind !== 'artwork' && !track.iconChosen) track.kind = suggestIcon(track.title);
+    if (!track.remoteChapter && track.kind !== 'artwork' && !track.iconChosen) track.kind = suggestIcon(track.title);
     event.target.value = track.title;
   }
   refreshTrackIcon(track, row);
@@ -722,6 +744,7 @@ $('#icon-photo').addEventListener('change', (event) => {
       throw new Error(`Could not create artwork for "${track.title}". The previous icon was kept. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     track.iconChosen = true;
+    if (track.remoteChapter) track.iconDirty = true;
     invalidatePublished();
     status(`Photo converted to pixel art for "${track.title}".`);
   });
@@ -732,6 +755,7 @@ $('#icon-results').addEventListener('click', (event) => {
   if (!button || !track) return;
   track.kind = button.dataset.kind;
   track.iconChosen = true;
+  if (track.remoteChapter) track.iconDirty = true;
   const row = [...$('#tracks').querySelectorAll('[data-id]')].find((entry) => entry.dataset.id === track.id);
   if (row) refreshTrackIcon(track, row);
   $('#icon-picker').close();
@@ -757,6 +781,7 @@ $('#playlist-cover').addEventListener('change', (event) => {
     cover = file;
     coverUrl = url;
     coverUrlIsLocal = true;
+    coverDirty = true;
     removeRemoteCover = false;
     $('#cover-preview').src = url;
     $('#cover-preview').hidden = false;
@@ -771,6 +796,7 @@ $('#remove-cover').addEventListener('click', () => {
   cover = undefined;
   coverUrl = undefined;
   coverUrlIsLocal = false;
+  coverDirty = false;
   removeRemoteCover = !!editingPlaylist;
   $('#cover-preview').removeAttribute('src');
   $('#cover-preview').hidden = true;
@@ -840,6 +866,7 @@ $('#disconnect').addEventListener('click', () => {
   status('Disconnected. The local playlist is unchanged.');
 });
 $('#refresh-playlists').addEventListener('click', () => void run(loadYotoPlaylists));
+$('#mobile-publish').addEventListener('click', () => $('#publish').click());
 $('#yoto-playlists').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-card-id]');
   if (!button || busy || editingPlaylist?.cardId === button.dataset.cardId) return;
@@ -862,12 +889,14 @@ $('#publish').addEventListener('click', () => void run(async () => {
   try {
     showLoading('Sending your playlist to Yoto', tracks.length, 'Uploaded');
     if (editingPlaylist) {
-      const result = await updateMyPlaylist(editingPlaylist, $('#playlist-title').value, tracks, updateLoading, cover, removeRemoteCover);
+      const result = await updateMyPlaylist(editingPlaylist, $('#playlist-title').value, tracks, updateLoading, coverDirty ? cover : undefined, removeRemoteCover);
       editingPlaylist = result.card;
       tracks.forEach((track, index) => {
+        if (!track.remoteChapter) track.iconChosen = true;
         track.remoteChapter = editingPlaylist.content.chapters[index];
-        track.iconChosen = false;
+        track.iconDirty = false;
       });
+      coverDirty = false;
       removeRemoteCover = false;
     } else {
       await publishPlaylist($('#playlist-title').value, tracks, updateLoading, cover);

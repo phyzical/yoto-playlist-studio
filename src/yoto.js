@@ -42,7 +42,7 @@ export async function getMyPlaylist(cardId) {
       card.content.chapters.length > LIMITS.tracks ||
       card.content.chapters.some((chapter) => !chapter || typeof chapter.title !== 'string' ||
         !Array.isArray(chapter.tracks) || !chapter.tracks.length ||
-        chapter.tracks.some((track) => !track || typeof track !== 'object'))) {
+        chapter.tracks.some((track) => !validMedia(track)))) {
     throw new Error('Yoto returned an invalid playlist. It could not be loaded for editing.');
   }
   return card;
@@ -94,10 +94,13 @@ function setChapterTitle(chapter, title) {
   }
 }
 
-function updateCardMedia(card, chapters) {
-  const mediaTracks = chapters.flatMap((chapter) => chapter.tracks);
-  if (mediaTracks.some((track) => !Number.isFinite(track.duration) || track.duration <= 0 ||
-      !Number.isFinite(track.fileSize) || track.fileSize <= 0)) {
+function validMedia(track) {
+  return track && Number.isFinite(track.duration) && track.duration > 0 &&
+    Number.isFinite(track.fileSize) && track.fileSize > 0;
+}
+
+function mediaTotals(mediaTracks) {
+  if (mediaTracks.some((track) => !validMedia(track))) {
     throw new Error('Yoto returned incomplete playlist media information. This playlist cannot be updated safely.');
   }
   let duration = 0;
@@ -110,6 +113,11 @@ function updateCardMedia(card, chapters) {
       duration > LIMITS.seconds || fileSize > LIMITS.bytes) {
     throw new Error("This playlist exceeds Yoto's 100 MB / 60 minute track or 500 MB / 5 hour playlist limit.");
   }
+  return { duration, fileSize };
+}
+
+function updateCardMedia(card, chapters) {
+  const { duration, fileSize } = mediaTotals(chapters.flatMap((chapter) => chapter.tracks));
   card.metadata ??= {};
   card.metadata.media = {
     ...card.metadata.media,
@@ -132,6 +140,9 @@ export async function updateMyPlaylist(card, title, entries, onProgress, cover, 
   }
   const localTracks = entries.filter((entry) => !entry.remoteChapter);
   if (localTracks.length) validatePlaylist(title, localTracks);
+  mediaTotals(entries.flatMap((entry) => entry.remoteChapter
+    ? entry.remoteChapter.tracks
+    : [{ duration: entry.duration, fileSize: entry.audio.size }]));
   accessToken();
 
   let coverUrl;
@@ -153,7 +164,7 @@ export async function updateMyPlaylist(card, title, entries, onProgress, cover, 
   const updatedIcons = new Map();
   for (const [index, track] of entries.entries()) {
     if (track.remoteChapter) {
-      if (track.iconChosen) {
+      if (track.iconDirty) {
         onProgress(`Uploading icon ${index + 1}/${entries.length}`, index);
         updatedIcons.set(track, await uploadIcon(track));
       }

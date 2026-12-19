@@ -25,7 +25,7 @@ describe('Yoto publishing protocol', () => {
   it('loads a complete playlist for editing and rejects incomplete card details', async () => {
     const card = {
       cardId: 'abc12', title: 'Bedtime stories',
-      content: { chapters: [{ title: 'Chapter', tracks: [{ trackUrl: 'yoto:#audio' }] }] },
+      content: { chapters: [{ title: 'Chapter', tracks: [{ trackUrl: 'yoto:#audio', duration: 30, fileSize: 500 }] }] },
     };
     fetch.mockResolvedValueOnce(json({ card }));
 
@@ -35,6 +35,17 @@ describe('Yoto publishing protocol', () => {
     }));
 
     fetch.mockResolvedValueOnce(json({ card: { ...card, content: {} } }));
+    await expect(getMyPlaylist('abc12')).rejects.toThrow('invalid playlist');
+  });
+  it.each([
+    { duration: undefined, fileSize: 500 },
+    { duration: 30, fileSize: undefined },
+    { duration: 0, fileSize: 500 },
+    { duration: 30, fileSize: 0 },
+  ])('rejects a playlist with incomplete media metadata before loading it', async (media) => {
+    fetch.mockResolvedValueOnce(json({
+      card: { cardId: 'abc12', title: 'Mix', content: { chapters: [{ title: 'Chapter', tracks: [media] }] } },
+    }));
     await expect(getMyPlaylist('abc12')).rejects.toThrow('invalid playlist');
   });
   it('includes Yoto error details in failed API requests', async () => {
@@ -149,6 +160,56 @@ describe('Yoto publishing protocol', () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch.mock.calls[0][0]).toBe('https://api.yotoplay.com/content');
     expect(JSON.parse(fetch.mock.calls[0][1].body).title).toBe('Renamed mix');
+  });
+  it('rejects combined remote and local media exceeding the limit before uploading anything', async () => {
+    const remoteChapter = {
+      key: '01', title: 'Chapter',
+      tracks: Array.from({ length: 4 }, () => ({ duration: 3600, fileSize: 100 })),
+    };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [remoteChapter] } };
+    const entries = [
+      { title: 'Chapter', remoteChapter, iconDirty: true },
+      ...Array.from({ length: 2 }, () => ({ title: 'New', duration: 3600, audio: new Blob(['mp3']) })),
+    ];
+    await expect(updateMyPlaylist(card, 'Mix', entries, vi.fn(), new Blob(['cover'], { type: 'image/png' })))
+      .rejects.toThrow('5 hour');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('checks final transcoded totals even when prepared media fits', async () => {
+    const remoteChapter = {
+      key: '01', title: 'Chapter',
+      tracks: Array.from({ length: 5 }, (_, i) => ({ duration: i === 4 ? 3580 : 3600, fileSize: 100 })),
+    };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [remoteChapter] } };
+    fetch.mockResolvedValueOnce(json({ upload: { uploadUrl: 'https://storage.example/file', uploadId: 'upload' } }))
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(json({ transcode }))
+      .mockResolvedValueOnce(json({ displayIcon: { mediaId: 'icon' } }));
+    await expect(updateMyPlaylist(card, 'Mix', [
+      { title: 'Chapter', remoteChapter },
+      { title: 'New', duration: 20, audio: new Blob(['mp3']), kind: 'star', variant: 0 },
+    ], vi.fn())).rejects.toThrow('5 hour');
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+  it('uploads a remote icon only when its replacement is dirty', async () => {
+    const chapter = {
+      key: '01', title: 'Chapter',
+      tracks: [{ title: 'Chapter', duration: 30, fileSize: 500, display: { icon16x16: 'yoto:#old' } }],
+      display: { icon16x16: 'yoto:#old' },
+    };
+    const card = { cardId: 'abc12', title: 'Mix', content: { chapters: [chapter] } };
+    const entry = { title: 'Chapter', remoteChapter: chapter, iconChosen: true, iconDirty: true, kind: 'star', variant: 0 };
+    fetch.mockResolvedValueOnce(json({ displayIcon: { mediaId: 'new' } }))
+      .mockResolvedValueOnce(json({}));
+    const first = await updateMyPlaylist(card, 'Mix', [entry], vi.fn());
+    expect(first.card.content.chapters[0].display.icon16x16).toBe('yoto:#new');
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(json({}));
+    await updateMyPlaylist(first.card, 'Renamed', [{
+      ...entry, remoteChapter: first.card.content.chapters[0], iconDirty: false,
+    }], vi.fn());
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetch.mock.calls[0][1].body).content.chapters[0].display.icon16x16).toBe('yoto:#new');
   });
   it('stops before uploading tracks if Yoto returns an invalid cover URL', async () => {
     fetch.mockResolvedValueOnce(json({ coverImage: { mediaUrl: 'http://insecure.example/cover' } }));
