@@ -818,6 +818,11 @@ footer {
   color: #9a9e8d;
   font-size: 9px
 }
+.support-link {
+  color: #476d52;
+  font-size: 13px;
+  font-weight: 600
+}
 .track {
   display: flex;
   align-items: flex-start;
@@ -1272,6 +1277,9 @@ footer {
     color: #c1d4c2
   }
   .library-link {
+    color: #a6d0ad
+  }
+  .support-link {
     color: #a6d0ad
   }
   .consent input {
