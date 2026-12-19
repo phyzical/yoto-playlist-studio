@@ -617,6 +617,18 @@ summary::marker {
 .account-content .small {
   font-size: 10px
 }
+.edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: #f3f5eb;
+  color: #64745d;
+  font-size: 10px
+}
 .existing-playlists {
   border-top: 1px solid #e6e7dc;
   margin: 0 0 18px;
@@ -646,10 +658,17 @@ summary::marker {
   padding: 0
 }
 #yoto-playlists li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   border-top: 1px solid #ecece3;
   font-size: 11px;
   overflow-wrap: anywhere;
   padding: 8px 0
+}
+#yoto-playlists li span {
+  min-width: 0
 }
 .consent {
   font-size: 10px;
@@ -1117,6 +1136,7 @@ footer {
   .button-note,
   .divider,
   #yoto-playlists-status,
+  .edit-banner,
   .consent,
   footer,
   .track-position,
@@ -1160,6 +1180,9 @@ footer {
   .playlist-cover-content img {
     background: #303a32
   }
+  .edit-banner {
+    background: #303a32
+  }
   .dropzone strong,
   .jellyfin-folder,
   .jellyfin-item,
@@ -1177,6 +1200,7 @@ footer {
   .list-heading,
   .editor-footer,
   .existing-playlists,
+  .edit-banner,
   #yoto-playlists li,
   .track,
   .status {

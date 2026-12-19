@@ -13,6 +13,7 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 - Lets you optionally choose a JPEG or PNG playlist cover, separate from the pixel icons. The original image is included in ZIP exports; Yoto resizes it when publishing.
 - Exports a ZIP containing numbered MP3s, matching transparent PNG icons, an optional cover, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
 - Restores Studio ZIP exports, including their cover, to continue editing or publish after signing in.
+- Loads existing MYO playlists from your Yoto account so you can rename, reorder, remove or add chapters and save changes to the same playlist.
 - Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons, any cover and a new playlist directly to your library.
 - Follows your browser's light or dark appearance preference.
 
@@ -87,12 +88,12 @@ Visit `http://localhost:8080`. For remote access, put the container behind an HT
 
 1. Obtain your own public browser-app client ID through the [Yoto developer programme](https://yoto.dev/). Do not use another application's ID or put a client secret in this app.
 2. Register your hosting origin as an allowed web origin and the **exact callback URL displayed in the connection panel** (including its trailing slash). For Vite this is normally `http://localhost:5173/`; Docker is `http://localhost:8080/`.
-3. Ensure your app is granted `user:content:manage`. It includes icon upload permissions. No player-control permissions are requested.
+3. Ensure your app is granted `user:content:manage` and `user:content:view`. The studio requests the view scope explicitly because Yoto may require it in the access token even though it is included in content management. Icon upload permissions are included. No player-control or family-library permissions are requested.
 4. Enter the client ID in the connection panel and sign in. If you have already added tracks, download the offered ZIP before signing in, then restore it afterwards. Docker can prefill the ID from an env file at container startup; only the public client ID is exposed to the browser. For Vite, optionally copy `.env.example` to `.env.local` and set the variable before building; Vite environment variables are build-time only.
 5. Add and prepare files, review the playlist, check the upload-permission box, then select **Create Yoto playlist**.
 6. Open your Yoto library and link the finished playlist to a physical Make Your Own card using the Yoto app or player. The studio does not write to physical cards.
 
-When connected, the studio lists your existing MYO playlists and refreshes the list after creating one. This shows user-owned MYO content, not purchased cards in your family library. The existing `user:content:manage` scope includes the view permission needed for this list.
+When connected, the studio lists your existing MYO playlists and refreshes the list after creating or editing one. Select **Edit** to load a playlist, change its title, reorder or remove chapters, choose new icons, or add prepared tracks; **Save changes to Yoto** updates that playlist in place. Existing audio stays in your Yoto account and is preserved when editing, but Yoto does not provide it to the studio as downloadable files, so an edited playlist cannot be exported as a complete ZIP backup. This shows user-owned MYO content, not purchased cards in your family library. If an existing session cannot open a playlist because it lacks `user:content:view`, disconnect and sign in again to grant the updated permissions.
 
 Authentication uses a one-time state value and PKCE verifier. The access token is kept in this tab's session storage, never local storage. No refresh token is requested; reconnect when your session expires. Disconnect clears local tokens, not the Yoto login session. Signing in redirects away and discards any in-memory playlist.
 

@@ -17,12 +17,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Yoto PKCE', () => {
-  it('requests only content management with fresh state and a SHA-256 challenge', async () => {
+  it('requests MYO management and explicit content viewing with fresh state and a SHA-256 challenge', async () => {
     await beginLogin(' public-id ');
     const url = new URL(location.assign.mock.calls[0][0]);
     const pending = JSON.parse(storage.get('studio.oauth'));
     expect(url.origin).toBe('https://login.yotoplay.com');
-    expect(url.searchParams.get('scope')).toBe('user:content:manage');
+    expect(url.searchParams.get('scope')).toBe('user:content:manage user:content:view');
     expect(url.searchParams.get('state')).toBe(pending.state);
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     const digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pending.verifier))).toString('base64url');
