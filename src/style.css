@@ -675,8 +675,8 @@ summary::marker {
   animation: error-shake .4s ease-in-out
 }
 @keyframes error-shake {
-  20%,60% { transform: translateX(calc(-50% - 6px)) }
-  40%,80% { transform: translateX(calc(-50% + 6px)) }
+  20%,60% { translate: -6px 0 }
+  40%,80% { translate: 6px 0 }
 }
 .loading {
   width: min(420px,calc(100% - 40px));
