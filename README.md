@@ -12,6 +12,7 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 - Converts available Jellyfin artwork or an uploaded photo to a **16×16 pixel icon** locally. Other tracks use filename keywords to suggest a hand-drawn template or a [pixelarticons](https://github.com/halfmage/pixelarticons) icon; unfamiliar names get a star. Open a track's icon picker to upload a photo or choose another icon.
 - Lets you optionally choose a JPEG or PNG playlist cover, separate from the pixel icons. The original image is included in ZIP exports; Yoto resizes it when publishing.
 - Exports a ZIP containing numbered MP3s, matching transparent PNG icons, an optional cover, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
+- Restores Studio ZIP exports, including their cover, to continue editing or publish after signing in.
 - Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons, any cover and a new playlist directly to your library.
 
 No application backend, analytics, external fonts, CDN downloads or AI API keys. FFmpeg and its worker are served by your own host. Files stay in memory on your device until you explicitly publish to Yoto.
@@ -86,7 +87,7 @@ Visit `http://localhost:8080`. For remote access, put the container behind an HT
 1. Obtain your own public browser-app client ID through the [Yoto developer programme](https://yoto.dev/). Do not use another application's ID or put a client secret in this app.
 2. Register your hosting origin as an allowed web origin and the **exact callback URL displayed in the connection panel** (including its trailing slash). For Vite this is normally `http://localhost:5173/`; Docker is `http://localhost:8080/`.
 3. Ensure your app is granted `user:content:manage`. It includes icon upload permissions. No player-control permissions are requested.
-4. Enter the client ID in the connection panel and sign in **before adding files**. Docker can prefill it from an env file at container startup; only the public client ID is exposed to the browser. For Vite, optionally copy `.env.example` to `.env.local` and set the variable before building; Vite environment variables are build-time only.
+4. Enter the client ID in the connection panel and sign in. If you have already added tracks, download the offered ZIP before signing in, then restore it afterwards. Docker can prefill the ID from an env file at container startup; only the public client ID is exposed to the browser. For Vite, optionally copy `.env.example` to `.env.local` and set the variable before building; Vite environment variables are build-time only.
 5. Add and prepare files, review the playlist, check the upload-permission box, then select **Create Yoto playlist**.
 6. Open your Yoto library and link the finished playlist to a physical Make Your Own card using the Yoto app or player. The studio does not write to physical cards.
 
@@ -102,7 +103,8 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 
 - Enforces Yoto's [published MYO limits](https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl): 140 characters per playlist title; 100 tracks; 100 MB / 60 minutes per prepared track; 500 MB / 5 hours total. MB is treated conservatively as decimal bytes.
 - Source files have no application-imposed size cap. Yoto's size limits apply to the prepared audio, not the source videos. Conversion runs sequentially; actual processing capacity is limited by the browser, WebAssembly and available device memory.
-- Keep the tab open. Reloading, navigating away or closing it discards all local tracks; download the ZIP to keep them. ZIP export also needs additional memory.
+- Keep the tab open. Reloading, navigating away or closing it discards all local tracks; download the ZIP to keep them and use **Restore a playlist ZIP** to continue later. Restore extracts ZIPs in a worker, checks audio metadata, and replaces the current playlist only after validation and confirmation. ZIP export and restore need additional memory. Browser navigation warnings cannot offer a download button, so save before leaving.
+- ZIP backups support up to 520 MB of audio and images combined, including at most 100 MB per cover and 1 MB per icon or saved artwork image. These limits apply to both export and restore.
 - A progress screen shows the current step and track count while media is prepared or uploaded to Yoto. The preparation count includes failed files; review any errors afterwards.
 - The ZIP's JSON is a Studio manifest, **not an importable Yoto card**. The M3U is for other players. For manual Yoto upload, extract the ZIP, upload the numbered MP3s at [my.yotoplay.com](https://my.yotoplay.com/), then assign their PNG icons.
 - Unsupported codecs, corrupt files and videos without audio produce visible errors. Remove failed tracks before exporting.
@@ -115,7 +117,7 @@ Publishing sends audio and icons directly from your browser to Yoto and its sign
 
 ## Next steps
 
-- Persistent local projects and ZIP reimport.
+- Persistent local projects.
 - More pixel motifs and a small pixel editor.
 - Resumable uploads and explicit cancellation for large batches.
 

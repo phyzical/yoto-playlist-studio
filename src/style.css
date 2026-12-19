@@ -349,6 +349,36 @@ input:disabled {
   outline: 3px solid #e89c46;
   outline-offset: 4px
 }
+.restore-project {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px
+}
+.restore-project input {
+  max-width: 100%;
+  font-size: 11px
+}
+.restore-project small {
+  width: 100%;
+  color: #526457
+}
+.leave-confirm {
+  max-width: 420px;
+  border: 0;
+  border-radius: 12px;
+  padding: 24px;
+  color: #3f5b4a
+}
+.leave-confirm::backdrop {
+  background: #23384699
+}
+.leave-confirm form {
+  display: grid;
+  gap: 10px
+}
 .jellyfin {
   margin-top: 16px;
   padding: 14px;
