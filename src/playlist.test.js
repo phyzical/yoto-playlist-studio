@@ -131,8 +131,8 @@ describe('filename-based artwork and exports', () => {
     expect(iconChoices('COFFEE').map(({ kind }) => kind)).toContain('pixel:coffee');
     expect(iconChoices('art').map(({ kind }) => kind)).not.toContain('pixel:coffee');
     expect(iconChoices('alarm clock').map(({ kind }) => kind)).toContain('pixel:alarm-clock');
-    expect(iconChoices('jellyfin', true).map(({ kind }) => kind)).toEqual(['artwork']);
-    expect(iconChoices('jellyfin', false)).toEqual([]);
+    expect(iconChoices('artwork', true).map(({ kind }) => kind)).toEqual(['artwork']);
+    expect(iconChoices('artwork', false)).toEqual([]);
     expect(iconChoices('not-a-real-icon-name')).toEqual([]);
     expect(iconSvg('Coffee', 'pixel:coffee', 0)).toContain('<path');
     expect(iconSvg('Coffee', 'pixel:coffee', 0)).not.toBe(iconSvg('Coffee', 'pixel:coffee', 1));

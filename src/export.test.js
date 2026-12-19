@@ -22,6 +22,7 @@ it('exports an ordered archive with matching audio/icon paths and explicit manua
   expect(link.click).toHaveBeenCalledOnce();
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(files['playlist.json']));
+  expect(manifest).not.toHaveProperty('cover');
   expect(manifest.tracks.map(({ audio, icon }) => ({ audio, icon }))).toEqual([
     { audio: 'audio/001 - Same.mp3', icon: 'icons/001 - Same.png' },
     { audio: 'audio/002 - Same.mp3', icon: 'icons/002 - Same.png' },
@@ -33,4 +34,20 @@ it('exports an ordered archive with matching audio/icon paths and explicit manua
   expect(strFromU8(files['UPLOAD-INSTRUCTIONS.txt'])).toContain('NOT an importable Yoto playlist');
   await vi.runAllTimersAsync();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:archive');
+});
+
+it.each([['image/jpeg', 'cover.jpg'], ['image/png', 'cover.png']])('includes the original %s cover and manual-upload instructions in the archive', async (type, name) => {
+  vi.useFakeTimers();
+  let archive;
+  vi.stubGlobal('document', { createElement: vi.fn(() => ({ click: vi.fn() })) });
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { archive = blob; return 'blob:archive'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const tracks = [{ title: 'Track', audio: new Blob(['audio']), duration: 1, kind: 'star', variant: 0 }];
+
+  await exportPlaylist('Mix', tracks, new Blob(['cover'], { type }));
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  expect(JSON.parse(strFromU8(files['playlist.json'])).cover).toBe(name);
+  expect(strFromU8(files[name])).toBe('cover');
+  expect(strFromU8(files['UPLOAD-INSTRUCTIONS.txt'])).toContain('Upload the cover image');
+  await vi.runAllTimersAsync();
 });

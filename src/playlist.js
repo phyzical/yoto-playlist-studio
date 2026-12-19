@@ -42,7 +42,7 @@ export function trackName(track, index) {
   return `${String(index + 1).padStart(3, '0')} - ${safeName(track.title)}`;
 }
 
-export function createYotoContent(title, uploaded) {
+export function createYotoContent(title, uploaded, coverUrl) {
   if (!title.trim() || !uploaded.length) throw new Error('A title and uploaded tracks are required.');
   let duration = 0;
   let fileSize = 0;
@@ -83,6 +83,9 @@ export function createYotoContent(title, uploaded) {
   })));
   return {
     title: title.trim(), content: { chapters },
-    metadata: { media: { duration, fileSize, readableFileSize: Math.round(fileSize / 1_000_000 * 10) / 10 } },
+    metadata: {
+      media: { duration, fileSize, readableFileSize: Math.round(fileSize / 1_000_000 * 10) / 10 },
+      ...(coverUrl ? { cover: { imageL: coverUrl } } : {}),
+    },
   };
 }

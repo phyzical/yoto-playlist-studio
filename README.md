@@ -9,9 +9,10 @@ A self-hosted, browser-first studio for turning your audio and video into Make Y
 - Converts non-MP3 sources to 128 kbps, 44.1 kHz stereo MP3. Existing MP3s are kept unchanged.
 - Lets you rename, preview, remove and reorder tracks. Each track becomes a separately selectable Yoto chapter.
 - When every filename in an added batch contains a number, orders the batch by its first number; otherwise keeps the selection order. Existing tracks stay in their chosen order.
-- Converts available Jellyfin artwork to **16×16 pixel icons** locally. Other tracks use filename keywords to suggest a hand-drawn template or a [pixelarticons](https://github.com/halfmage/pixelarticons) icon; unfamiliar names get a star. Search the icon picker to choose artwork or another icon for each track.
-- Exports a ZIP containing numbered MP3s, matching transparent PNG icons, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
-- Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons and a new playlist directly to your library.
+- Converts available Jellyfin artwork or an uploaded photo to a **16×16 pixel icon** locally. Other tracks use filename keywords to suggest a hand-drawn template or a [pixelarticons](https://github.com/halfmage/pixelarticons) icon; unfamiliar names get a star. Open a track's icon picker to upload a photo or choose another icon.
+- Lets you optionally choose a JPEG or PNG playlist cover, separate from the pixel icons. The original image is included in ZIP exports; Yoto resizes it when publishing.
+- Exports a ZIP containing numbered MP3s, matching transparent PNG icons, an optional cover, a Studio JSON manifest, an M3U playlist and manual-upload instructions.
+- Signs in through Yoto's documented Authorization Code + PKCE flow and uploads audio, icons, any cover and a new playlist directly to your library.
 
 No application backend, analytics, external fonts, CDN downloads or AI API keys. FFmpeg and its worker are served by your own host. Files stay in memory on your device until you explicitly publish to Yoto.
 
@@ -23,7 +24,7 @@ Open **Or add audio & video from Jellyfin**, enter the server URL (including any
 
 **Select all in this view** selects downloadable media across all pages of the current folder or search results, without selecting nested folders or shows. Existing selections from other views are kept; **Clear all selections** removes them. Yoto supports at most 100 tracks per playlist.
 
-When available, the item's artwork (or its album, parent or series artwork) is centre-cropped and converted to a 16×16 icon in the browser. If no artwork is available, a matching icon is suggested instead. Artwork retrieval or conversion errors are shown without preventing the audio import. You can switch between the converted artwork, templates and searchable pixelarticons for each track. Pixelarticons are single-colour 24×24 artwork resized to 16×16, so fine details may be lost.
+When available, the item's artwork (or its album, parent or series artwork) is centre-cropped and converted to a 16×16 icon in the browser. If no artwork is available, a matching icon is suggested instead. Artwork retrieval or conversion errors are shown without preventing the audio import. For any track, open its icon picker to upload a photo, which replaces any existing artwork and is converted the same way. You can switch between the converted artwork, templates and searchable pixelarticons for each track. Pixelarticons are single-colour 24×24 artwork resized to 16×16, so fine details may be lost.
 
 The browser connects directly to your server, so it must be reachable from the device and allow this site's origin and authentication headers via CORS. Any reverse proxy must forward the `Authorization` header to Jellyfin. An HTTPS-hosted studio generally cannot connect to an HTTP Jellyfin server due to mixed-content restrictions; browsers may also restrict access to local-network servers. Use HTTPS for Jellyfin: HTTP sends your password and token unencrypted. After connecting, the server URL is saved in a cookie for one year; clear this site's cookies to remove it. Login credentials are not saved, and the access token stays in memory until disconnecting, reloading or closing the tab. Connecting to Yoto redirects away and clears the Jellyfin session and any in-memory playlist, so sign in to Yoto first if you intend to publish.
 
