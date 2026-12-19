@@ -1081,6 +1081,157 @@ footer {
     font-size: 12px!important
   }
 }
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    color: #e4e9df;
+    background: #171d19
+  }
+  .topbar {
+    border-color: #354139
+  }
+  .brand-tag {
+    border-color: #536057
+  }
+  .local-badge,
+  .eyebrow,
+  .intro-tags,
+  .jellyfin p,
+  .account-content,
+  .privacy-note,
+  .tips,
+  .status {
+    color: #a4b2a2
+  }
+  .intro p,
+  .finish-panel>p,
+  .playlist-cover-content p,
+  .restore-project small,
+  .dropzone,
+  .dropzone small,
+  .connection,
+  .empty-state strong,
+  .empty-state p,
+  .editor-footer,
+  .stats span,
+  .button-note,
+  .divider,
+  #yoto-playlists-status,
+  .consent,
+  footer,
+  .track-position,
+  .track-info>span,
+  .text-button {
+    color: #9ca99c
+  }
+  .dropzone u {
+    color: #a6d0ad
+  }
+  .track-info .track-error {
+    color: #f0a489
+  }
+  h1 em,
+  .little-star {
+    color: #e2a36d
+  }
+  .orbit {
+    border-color: #3a463d
+  }
+  .panel,
+  .icon-picker,
+  .loading {
+    background: #222a25;
+    border-color: #39463d;
+    color: #e4e9df
+  }
+  input:not([type=checkbox],[type=file]),
+  .dropzone,
+  .jellyfin,
+  .developer-app-settings,
+  .icon-picker,
+  .icon-choice {
+    background: #1c241f;
+    border-color: #3b493f;
+    color: #e4e9df
+  }
+  input:not([type=checkbox],[type=file])::placeholder {
+    color: #849286
+  }
+  .playlist-cover-content img {
+    background: #303a32
+  }
+  .dropzone strong,
+  .jellyfin-folder,
+  .jellyfin-item,
+  .icon-choice,
+  .icon-picker-button {
+    color: #d3ddd1
+  }
+  .dropzone.dragging,
+  .icon-choice[aria-pressed="true"] {
+    background: #344536;
+    border-color: #759578
+  }
+  .jellyfin-folder,
+  .jellyfin-item,
+  .list-heading,
+  .editor-footer,
+  .existing-playlists,
+  #yoto-playlists li,
+  .track,
+  .status {
+    border-color: #354139
+  }
+  .pill,
+  .secondary,
+  .track-actions button {
+    background: #303a32;
+    border-color: #465448;
+    color: #d3ddd1
+  }
+  .primary {
+    background: #6b947a;
+    color: #101a13
+  }
+  .account-content code {
+    background: #303a32;
+    color: #c1d4c2
+  }
+  .library-link {
+    color: #a6d0ad
+  }
+  .consent input {
+    accent-color: #8db59a
+  }
+  .error {
+    background: #3b2923;
+    border-color: #754a3b;
+    color: #ffc2a8
+  }
+  .loading progress {
+    accent-color: #8db59a
+  }
+  .loading-spinner {
+    border-color: #39463d;
+    border-top-color: #8db59a
+  }
+  .leave-confirm {
+    background: #222a25;
+    color: #e4e9df
+  }
+  .icon-picker p,
+  .loading p,
+  .loading .loading-note {
+    color: #a4b2a2
+  }
+  .icon-picker-button {
+    background: #303a32;
+    border-color: #465448
+  }
+  .button:not(.primary):not(.secondary) {
+    color: #d3ddd1
+  }
+}
 @media(prefers-reduced-motion:reduce) {
   * {
     transition: none!important
