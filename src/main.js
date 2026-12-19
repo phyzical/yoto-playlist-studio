@@ -46,8 +46,8 @@ document.querySelector('#app').innerHTML = `
     <div id="error-top" class="error error-top" role="alert" hidden></div>
     <section class="intro">
       <div class="eyebrow">LITTLE FILES. BIG ADVENTURES.</div>
-      <h1>Make their next<br><em>favourite playlist.</em></h1>
-      <p>From videos and songs to a pocketful of stories.<br>Mix a playlist, add a little pixel magic, and send it to Yoto.</p>
+      <h1>Make their next<br><em>Yoto playlist.</em></h1>
+      <p>Turn songs, stories and videos into a little adventure.<br>Publish straight to Yoto, or download a playlist ZIP for other players.</p>
       <div class="intro-tags"><span>01 &nbsp; Bring your files</span><span>02 &nbsp; Make it yours</span><span>03 &nbsp; Press play</span></div>
       <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><span class="little-star">✦</span><div class="player"><div class="knobs"><i></i><i></i></div><div class="player-face">${iconSvg('rocket', 'rocket', 0)}</div><div class="speaker">••••••<br>••••••<br>••••••</div></div><div class="art-label">a little imagination, on repeat.</div></div>
     </section>
@@ -108,7 +108,7 @@ document.querySelector('#app').innerHTML = `
       <aside>
         <section class="panel finish-panel" aria-labelledby="finish-heading">
           <div class="eyebrow">READY WHEN YOU ARE</div><h2 id="finish-heading">From here to their ears.</h2>
-          <p>Save your mix to Yoto, or download a ZIP for later.</p>
+          <p>Made for Yoto: save straight to your library, or download a ZIP with an M3U playlist for other audio players.</p>
           <div class="stats"><div><strong id="ready-count">0</strong><span>tracks ready</span></div><div><strong id="size">0 MB</strong><span>of 500 MB</span></div></div>
           <button id="publish" class="button primary" aria-describedby="save-hint" disabled>Save Yoto playlist <span aria-hidden="true">↗</span></button>
           <p id="save-hint" class="save-hint"></p>
@@ -128,9 +128,9 @@ document.querySelector('#app').innerHTML = `
             <ul id="yoto-playlists"></ul>
           </section>
           <a id="library" class="library-link" href="https://my.yotoplay.com/" target="_blank" rel="noreferrer" hidden>Open Yoto to find and link your playlist ↗</a>
-          <div class="divider"><span>OR KEEP A LOCAL BACKUP</span></div>
+          <div class="divider"><span>OR DOWNLOAD A ZIP</span></div>
           <button id="export" class="button secondary" disabled>Download playlist ZIP <span aria-hidden="true">↓</span></button>
-          <span id="export-note" class="button-note">MP3 files + matching PNG icons + optional cover + playlist manifest</span>
+          <span id="export-note" class="button-note">MP3 files + matching PNG icons + optional cover + M3U playlist</span>
         </section>
         <section class="privacy-note"><span class="privacy-mark" aria-hidden="true">✳</span><div><strong>A little more private.</strong><p>Conversion and pixel art happen in your browser. No media leaves your device unless you choose to publish to Yoto.</p></div></section>
         <section class="tips"><h3>Small pixels. Big personality.</h3><p>Jellyfin artwork becomes pixel art when available. Upload a photo or search the icon library to choose your own. No AI service or API key needed.</p><p>100 tracks · 60 minutes / 100 MB each<br>5 hours / 500 MB per playlist</p></section>
@@ -264,7 +264,7 @@ function updateControls() {
   $('#export').disabled = busy || !exportable;
   $('#export-note').textContent = editingPlaylist && !exportable
     ? 'Yoto-hosted audio cannot be downloaded into a ZIP backup.'
-    : 'MP3 files + matching PNG icons + optional cover + playlist manifest';
+    : 'MP3 files + matching PNG icons + optional cover + M3U playlist';
   for (const selector of ['#publish', '#mobile-publish']) {
     $(selector).disabled = busy || missing.length > 0 || published || editingNeedsReload;
     $(selector).firstChild.textContent = saveLabel;
